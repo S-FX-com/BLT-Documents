@@ -1,0 +1,84 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  php-tests:
+    name: PHP ${{ matrix.php }} tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.1', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Lint PHP
+        run: |
+          find . \( -path ./vendor -o -path ./includes/lib -o -path ./worker -o -path ./node_modules -o -path ./build \) -prune -o -name '*.php' -print0 \
+            | xargs -0 -r -n1 php -l
+      - name: PHPUnit
+        run: vendor/bin/phpunit
+
+  phpcs:
+    name: PHP Code Sniffer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Run phpcs
+        run: vendor/bin/phpcs
+
+  worker:
+    name: Worker typecheck & tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: worker
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: worker
+      - name: Test
+        run: npm test
+        working-directory: worker
+
+  package:
+    name: Build distribution zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: wp-cli
+      - name: Build and verify zip
+        run: bash .github/scripts/build-zip.sh 0.0.0-ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blt-documents-0.0.0-ci
+          path: build/blt-documents-0.0.0-ci.zip
+          retention-days: 7

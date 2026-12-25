@@ -7,105 +7,518 @@
  * design system's tokens.
  */
 
-.blt-doc-admin-layout {
-	display: flex;
-	gap: 24px;
-	align-items: flex-start;
-	margin-top: 16px;
+.blt-documents-wrap .wp-header-end {
+	margin: 0 0 12px;
+	border: 0;
+	visibility: hidden;
 }
 
-.blt-doc-sidebar {
-	flex: 0 0 240px;
+/* --- Documents screen: folders beside documents --- */
+
+.blt-doc-layout {
+	display: grid;
+	grid-template-columns: 260px minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
 }
 
-.blt-doc-main {
-	flex: 1 1 auto;
-	min-width: 0;
+.blt-documents-wrap .blt-doc-sidebar .blt-card-header {
+	padding: 12px 12px 12px 20px;
 }
 
-.blt-doc-folder-list {
-	margin: 0 0 16px;
+.blt-documents-wrap .blt-doc-sidebar .blt-card-body {
+	padding: 12px;
+}
+
+.blt-doc-tree {
+	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.blt-doc-folder-list li {
+.blt-doc-tree li {
 	margin: 0;
-	border-radius: var(--blt-radius-sm, 4px);
 }
 
-.blt-doc-folder-list li a {
-	display: block;
-	padding: 8px 10px;
+.blt-doc-tree .blt-doc-tree {
+	margin-left: 14px;
+	padding-left: 6px;
+	border-left: 1px solid var(--blt-border);
+}
+
+.blt-doc-tree-extra {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid var(--blt-border);
+}
+
+.blt-doc-tree-link {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 24px;
+	padding: 6px 8px;
+	border-radius: var(--blt-radius-sm);
+	color: var(--blt-fg);
 	text-decoration: none;
-	color: var(--blt-primary, #2271b1);
-	border-radius: var(--blt-radius-sm, 4px);
 }
 
-.blt-doc-folder-list li.is-active a {
-	background: var(--blt-primary, #2271b1);
-	color: #fff;
+.blt-doc-tree-link:hover {
+	background: var(--blt-surface-muted);
+	color: var(--blt-primary-hover);
+}
+
+.blt-doc-tree-link[aria-current] {
+	background: var(--blt-primary);
+	color: var(--blt-surface);
 	font-weight: 600;
 }
 
-.blt-doc-folder-list li.blt-doc-muted,
-.blt-doc-muted {
-	color: var(--blt-muted-fg, #646970);
-	padding: 8px 10px;
+.blt-doc-tree-name {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
-/* Rename / delete controls in the folder card's header, pushed to the right
-   of the card title the way .blt-card-header-badges is. */
-.blt-doc-folder-tools {
+.blt-doc-tree-count {
+	margin-left: auto;
+	color: var(--blt-muted-fg);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.blt-doc-tree-link[aria-current] .blt-doc-tree-count,
+.blt-doc-tree-link[aria-current] .blt-doc-lock {
+	color: inherit;
+}
+
+.blt-doc-lock.dashicons {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	margin-right: 2px;
+	font-size: 14px;
+	line-height: 14px;
+	vertical-align: -2px;
+	color: var(--blt-muted-fg);
+}
+
+/* --- Head of a list card: what it is, and what can be done with it --- */
+
+.blt-doc-folder-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px 24px;
+	padding: 20px 24px;
+	border-bottom: 1px solid var(--blt-border);
+}
+
+.blt-doc-folder-head > div:first-child {
+	flex: 1 1 300px;
+	min-width: 0;
+}
+
+.blt-doc-folder-head h2 {
+	margin: 0;
+	font-size: 20px;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+
+.blt-doc-folder-head p {
+	max-width: 70ch;
+	margin: 8px 0 0;
+}
+
+.blt-doc-breadcrumb {
+	margin-bottom: 4px;
+	color: var(--blt-muted-fg);
+}
+
+.blt-doc-folder-access {
+	color: var(--blt-muted-fg);
+}
+
+.blt-doc-folder-access .blt-badge {
+	margin-left: 4px;
+}
+
+.blt-doc-folder-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
-	align-items: center;
-	margin-left: auto;
 }
 
-.blt-doc-inline-form {
-	display: inline-flex;
-	gap: 6px;
+/* --- Tables --- */
+
+@media screen and (min-width: 961px) {
+	.blt-documents-wrap .blt-doc-table th {
+		padding: 10px 12px;
+		font-size: 12px;
+		color: var(--blt-muted-fg);
+	}
+
+	.blt-documents-wrap .blt-doc-table td {
+		padding: 14px 12px;
+		font-size: 13px;
+		vertical-align: top;
+	}
+
+	.blt-documents-wrap .blt-doc-table tbody tr + tr td {
+		border-top: 1px solid var(--blt-border);
+	}
+
+	.blt-documents-wrap .blt-doc-table th:first-child,
+	.blt-documents-wrap .blt-doc-table td:first-child {
+		padding-left: 24px;
+	}
+
+	.blt-documents-wrap .blt-doc-table th:last-child,
+	.blt-documents-wrap .blt-doc-table td:last-child {
+		padding-right: 24px;
+	}
+}
+
+.blt-doc-title {
+	font-size: 14px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+a.blt-doc-title {
+	text-decoration: none;
+}
+
+a.blt-doc-title:hover {
+	text-decoration: underline;
+}
+
+.blt-doc-inherited {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	color: var(--blt-muted-fg);
+}
+
+.blt-doc-filename {
+	overflow-wrap: anywhere;
+}
+
+.blt-doc-row-actions {
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
+	gap: 6px 14px;
+	margin-top: 8px;
+}
+
+.blt-doc-row-actions form {
 	margin: 0;
 }
 
-.blt-doc-shortcode input.code {
-	max-width: 420px;
+.blt-doc-cell-action {
+	text-align: right;
 }
 
-.blt-doc-actions {
+.blt-doc-version-actions {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px;
-	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
 }
 
-.blt-doc-actions .blt-doc-inline-form {
-	display: inline;
+.blt-doc-history-table .is-current td {
+	background: var(--blt-primary-tint);
+}
+
+.blt-doc-files-table th:first-child {
+	width: 42%;
+}
+
+.blt-doc-files-table th {
+	white-space: nowrap;
+}
+
+.blt-doc-files-table [data-label]:nth-child(4) {
+	white-space: nowrap;
+}
+
+/* --- Forms --- */
+
+/* One height for every control in a form, whatever the WordPress version. */
+.blt-documents-wrap.blt-ui input[type="text"],
+.blt-documents-wrap.blt-ui input[type="url"],
+.blt-documents-wrap.blt-ui input[type="password"],
+.blt-documents-wrap.blt-ui input[type="number"],
+.blt-documents-wrap.blt-ui select {
+	min-height: 40px;
+}
+
+.blt-documents-wrap .regular-text,
+.blt-documents-wrap .blt-field select {
+	width: 100%;
+	max-width: 440px;
+}
+
+.blt-doc-copyfield {
+	display: flex;
+	gap: 8px;
+	max-width: 640px;
+}
+
+.blt-doc-copyfield textarea,
+.blt-doc-copyfield input[type="text"] {
+	flex: 1 1 auto;
+	width: 100%;
+	min-width: 0;
+	background: var(--blt-surface-muted);
+}
+
+.blt-doc-copyfield .button {
+	flex: none;
+	align-self: flex-start;
+	min-height: 40px;
+}
+
+.blt-documents-wrap .blt-doc-danger {
+	border-color: currentColor;
+	color: var(--blt-danger-fg);
+}
+
+.blt-doc-choices {
+	display: grid;
+	gap: 12px;
+	padding-top: 6px;
+}
+
+.blt-doc-choice {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+}
+
+.blt-doc-choice input[type="radio"] {
+	flex: none;
+	margin-top: 2px;
+}
+
+.blt-doc-choice .blt-toggle-label,
+.blt-doc-choice .blt-toggle-desc {
+	display: block;
+}
+
+.blt-doc-roles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 20px;
+	margin-left: 24px;
+	padding: 12px 16px;
+	background: var(--blt-surface-muted);
+	border-radius: var(--blt-radius-sm);
+}
+
+.blt-documents-wrap .blt-doc-roles .blt-field-desc {
+	flex-basis: 100%;
+	margin: 0;
+}
+
+.blt-documents-wrap .blt-doc-roles .blt-doc-roles-error {
+	flex-basis: 100%;
+	margin: 0;
+	color: var(--blt-danger-fg);
+	font-weight: 600;
+}
+
+.blt-doc-roles-error[hidden] {
+	display: none;
+}
+
+/* Browsers without :has() simply keep the role list visible. */
+.blt-doc-choices:not(:has(input[value="roles"]:checked)) .blt-doc-roles {
+	display: none;
+}
+
+.blt-documents-wrap .blt-doc-slug-warning {
+	margin: 6px 0 0;
+	color: var(--blt-warning-fg);
+	font-weight: 600;
+}
+
+.blt-doc-slug-warning > [hidden] {
+	display: none;
+}
+
+.blt-doc-upload-status {
+	color: var(--blt-muted-fg);
+}
+
+.blt-doc-test {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
 }
 
 .blt-doc-test-result {
-	margin-left: 10px;
 	font-weight: 600;
 }
 
 .blt-doc-test-result.is-ok {
-	color: var(--blt-success-fg, #005c12);
+	color: var(--blt-success-fg);
 }
 
 .blt-doc-test-result.is-error {
-	color: var(--blt-danger-fg, #8a2424);
+	color: var(--blt-danger-fg);
 }
 
-@media screen and (max-width: 782px) {
-	.blt-doc-admin-layout {
+/* --- Edit screen: details beside the new version --- */
+
+.blt-doc-columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 380px;
+	gap: 20px;
+	align-items: start;
+	max-width: 1320px;
+}
+
+.blt-documents-wrap .blt-doc-aside .blt-field {
+	grid-template-columns: minmax(0, 1fr);
+	gap: 4px;
+}
+
+.blt-doc-aside input[type="file"] {
+	max-width: 100%;
+}
+
+.blt-doc-embeds {
+	display: grid;
+	gap: 14px;
+}
+
+.blt-doc-embeds .blt-doc-copyfield .code {
+	font-size: 12px;
+	resize: none;
+}
+
+.blt-doc-embed-label {
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+
+/* --- Shortcode builder --- */
+
+.blt-doc-builder-options {
+	margin-top: 16px;
+}
+
+.blt-documents-wrap #blt-doc-builder > .blt-doc-copyfield {
+	max-width: none;
+}
+
+.blt-doc-builder-options .blt-select-cards {
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+/* The options only rewrite the shortcode by script. */
+.no-js .blt-doc-builder-options {
+	display: none;
+}
+
+/* The design system hides the radio itself, so show where the focus is. */
+.blt-doc-builder-options .blt-select-card:focus-within {
+	outline: 2px solid var(--blt-primary);
+	outline-offset: 2px;
+}
+
+.blt-doc-builder-options input:disabled ~ * {
+	opacity: 0.5;
+}
+
+/* --- Narrower screens --- */
+
+@media screen and (max-width: 1200px) {
+	.blt-doc-columns {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media screen and (max-width: 960px) {
+	.blt-doc-layout {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0;
+	}
+
+	/* Each row becomes a block with labelled values. */
+	.blt-doc-table thead {
+		display: none;
+	}
+
+	.blt-doc-table,
+	.blt-doc-table tbody,
+	.blt-doc-table tr,
+	.blt-doc-table td {
 		display: block;
 	}
 
-	.blt-doc-sidebar {
-		flex-basis: auto;
-		margin-bottom: 20px;
+	.blt-doc-table tr {
+		padding: 16px;
+	}
+
+	.blt-doc-table tr + tr {
+		border-top: 1px solid var(--blt-border);
+	}
+
+	.blt-documents-wrap .blt-doc-table tbody tr td {
+		padding: 3px 0;
+		font-size: 13px;
+		border: 0;
+		background: none;
+		text-align: left;
+	}
+
+	.blt-doc-table td[data-label] {
+		display: grid;
+		grid-template-columns: 130px minmax(0, 1fr);
+		justify-items: start;
+	}
+
+	.blt-doc-table td[data-label]::before {
+		content: attr(data-label);
+		color: var(--blt-muted-fg);
+	}
+
+	.blt-documents-wrap .blt-doc-table tbody tr .blt-doc-cell-title {
+		padding-bottom: 10px;
+	}
+
+	.blt-doc-row-actions {
+		gap: 10px 18px;
+	}
+
+	.blt-documents-wrap .blt-doc-table tbody tr .blt-doc-cell-action {
+		padding-top: 10px;
+	}
+
+	.blt-doc-version-actions {
+		justify-content: flex-start;
+	}
+
+	.blt-doc-history-table .is-current {
+		background: var(--blt-primary-tint);
+	}
+}
+
+@media screen and (max-width: 782px) {
+	.blt-doc-folder-head {
+		padding: 16px;
+	}
+
+	.blt-doc-tree-link {
+		min-height: 32px;
+	}
+
+	.blt-doc-choice {
+		gap: 10px;
 	}
 }

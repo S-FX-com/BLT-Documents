@@ -1,6 +1,6 @@
 <?php
 /**
- * REST API — the nonce/capability-gated download proxy.
+ * REST API — the download route used by the admin history screen.
  *
  * @package Blt_Documents
  */
@@ -13,9 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Registers wp-json/blt-documents/v1/download.
  *
  * The browser only ever sees this route — the R2 key, the Worker URL, and the
- * HMAC signature are all server-side. Current versions of published documents
- * are public; any prior (historical) version requires the
- * blt_view_document_history capability.
+ * HMAC signature are all server-side. Every access rule lives in
+ * BLT_Documents_Delivery, shared with the static share links. REST cookie
+ * authentication applies: without a wp_rest nonce the caller counts as logged
+ * out, whatever cookies it sends.
  */
 class BLT_Documents_REST {
 
@@ -40,7 +41,9 @@ class BLT_Documents_REST {
 			'/download',
 			array(
 				'methods'             => WP_REST_Server::READABLE,
-				'permission_callback' => array( __CLASS__, 'permission_check' ),
+				// Access depends on the document and version, and is decided in
+				// the callback by BLT_Documents_Delivery::resolve().
+				'permission_callback' => '__return_true',
 				'callback'            => array( __CLASS__, 'download' ),
 				'args'                => array(
 					'id'      => array(
@@ -60,132 +63,53 @@ class BLT_Documents_REST {
 	}
 
 	/**
-	 * Keep the download route out of search indexes at the crawler level.
+	 * Keep the download route and the share links out of search indexes at the
+	 * crawler level.
+	 *
+	 * The rules go out as a group of their own. Appended bare, they would
+	 * belong to whichever group another plugin added last (say one that shuts
+	 * out a single crawler) and bind no other crawler. Parsers merge this group
+	 * with the "User-agent: *" group WordPress writes.
 	 *
 	 * @param string $output Existing robots.txt body.
 	 * @return string
 	 */
 	public static function robots_txt( $output ) {
-		$output .= "\nDisallow: /wp-json/" . BLT_DOCUMENTS_REST_NS . "/\n";
+		$output .= "\nUser-agent: *\n";
+
+		foreach ( array_merge( array( self::route_path() ), BLT_Documents_Links::robots_paths() ) as $path ) {
+			$output .= 'Disallow: ' . $path . "\n";
+		}
+
 		return $output;
 	}
 
 	/**
-	 * Permission gate. Historical versions require the history capability;
-	 * current versions are public (the callback still enforces published state).
+	 * The download route as robots.txt has to name it: the path, and the query
+	 * string on plain permalinks, of the URL WordPress really serves it on.
 	 *
-	 * @param WP_REST_Request $request Request.
-	 * @return bool
+	 * @return string
 	 */
-	public static function permission_check( $request ) {
-		if ( absint( $request['version'] ) > 0 ) {
-			return current_user_can( BLT_Documents_Roles::CAP_HISTORY );
-		}
+	private static function route_path() {
+		$parts = wp_parse_url( rest_url( BLT_DOCUMENTS_REST_NS . '/' ) );
+		$path  = is_array( $parts ) && isset( $parts['path'] ) ? $parts['path'] : '/';
 
-		return true;
+		return $path . ( is_array( $parts ) && isset( $parts['query'] ) ? '?' . $parts['query'] : '' );
 	}
 
 	/**
-	 * Resolve the requested version, fetch it through the Worker, and stream it.
+	 * Resolve the requested version and stream it.
 	 *
-	 * @param WP_REST_Request $request Request.
-	 * @return WP_REST_Response|WP_Error Streams + exits on success.
+	 * @param WP_REST_Request $request Request. "version" is a version row id.
+	 * @return WP_Error Only on failure; exits once the file has been streamed.
 	 */
 	public static function download( $request ) {
-		$file_id    = absint( $request['id'] );
-		$version_id = absint( $request['version'] );
-		$file       = BLT_Documents_Files::get( $file_id );
+		$file    = BLT_Documents_Files::get( absint( $request['id'] ) );
+		$version = BLT_Documents_Delivery::resolve( $file, 0, absint( $request['version'] ) );
+		$error   = is_wp_error( $version ) ? $version : BLT_Documents_Delivery::send( $file, $version );
 
-		if ( ! $file || 'trashed' === $file->status ) {
-			return self::not_found();
-		}
+		BLT_Documents_Delivery::send_privacy_headers();
 
-		if ( $version_id > 0 ) {
-			// Historical (or explicit) version — capability already checked.
-			$version = BLT_Documents_Versions::get( $version_id );
-
-			if ( ! $version || (int) $version->file_id !== $file_id ) {
-				return self::not_found();
-			}
-		} else {
-			// Current version. Drafts are not public.
-			if ( 'published' !== $file->status
-				&& ! current_user_can( BLT_Documents_Roles::CAP_HISTORY )
-				&& ! current_user_can( BLT_Documents_Roles::CAP_MANAGE ) ) {
-				return self::not_found();
-			}
-
-			if ( empty( $file->current_version_id ) ) {
-				return self::not_found();
-			}
-
-			$version = BLT_Documents_Versions::get( $file->current_version_id );
-
-			if ( ! $version ) {
-				return self::not_found();
-			}
-		}
-
-		$result = BLT_Documents_Worker_Client::get_object_to_file( $version->r2_key );
-
-		if ( is_wp_error( $result ) ) {
-			$status = 'blt_documents_not_found' === $result->get_error_code() ? 404 : 502;
-			return new WP_Error( $result->get_error_code(), $result->get_error_message(), array( 'status' => $status ) );
-		}
-
-		$mime     = '' !== $version->mime_type ? $version->mime_type : ( '' !== $result['mime'] ? $result['mime'] : 'application/octet-stream' );
-		$filename = '' !== $version->original_filename ? $version->original_filename : ( 'document-' . $file_id );
-
-		self::stream_and_exit( $result['file'], $filename, $mime );
-	}
-
-	/**
-	 * Stream a local temp file to the browser as an attachment, then exit.
-	 *
-	 * @param string $path     Temp file path.
-	 * @param string $filename Download filename.
-	 * @param string $mime     Content type.
-	 * @return void
-	 */
-	private static function stream_and_exit( $path, $filename, $mime ) {
-		if ( function_exists( 'nocache_headers' ) ) {
-			nocache_headers();
-		}
-
-		$filename = sanitize_file_name( $filename );
-
-		status_header( 200 );
-		header( 'Content-Type: ' . $mime );
-		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
-		header( 'Content-Length: ' . (string) filesize( $path ) );
-		header( 'X-Robots-Tag: noindex, nofollow', true );
-		header( 'X-Content-Type-Options: nosniff', true );
-		header( 'Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0', true );
-		header( 'Referrer-Policy: no-referrer', true );
-
-		// Flush any buffered output so the binary stream is not corrupted.
-		while ( ob_get_level() > 0 ) {
-			ob_end_clean();
-		}
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Streaming a local temp file to the client.
-		readfile( $path );
-
-		wp_delete_file( $path );
-
-		exit;
-	}
-
-	/**
-	 * Uniform 404 for anything not reachable by the caller.
-	 *
-	 * @return WP_Error
-	 */
-	private static function not_found() {
-		return new WP_Error(
-			'blt_documents_not_found',
-			__( 'Document not found.', 'blt-documents' ),
-			array( 'status' => 404 )
-		);
+		return $error;
 	}
 }

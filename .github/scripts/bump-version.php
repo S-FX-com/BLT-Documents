@@ -81,19 +81,22 @@ function blt_documents_apply_bump( $plugin_file, $readme, $level ) {
 		throw new RuntimeException( 'Version header/constant did not match exactly once.' );
 	}
 
-	file_put_contents( $plugin_file, $plugin );
-
 	$readme_body = file_get_contents( $readme );
 	if ( false === $readme_body ) {
 		throw new RuntimeException( "Cannot read {$readme}" );
 	}
 
-	$readme_body = preg_replace( '/^Stable tag:\s*[0-9.]+\s*$/m', "Stable tag: {$next}", $readme_body, 1, $count_readme );
+	// Horizontal whitespace only: `\s*` would swallow the newline and any blank
+	// line that follows the tag.
+	$readme_body = preg_replace( '/^Stable tag:[ \t]*[0-9.]+[ \t]*$/m', "Stable tag: {$next}", $readme_body, 1, $count_readme );
 
 	if ( 1 !== $count_readme ) {
 		throw new RuntimeException( 'Stable tag did not match exactly once.' );
 	}
 
+	// Write both files only after both rewrites validated, so a failure never
+	// leaves the plugin file bumped and the readme stale.
+	file_put_contents( $plugin_file, $plugin );
 	file_put_contents( $readme, $readme_body );
 
 	return array(

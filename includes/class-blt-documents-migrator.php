@@ -26,6 +26,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 class BLT_Documents_Migrator {
 
 	/**
+	 * Option mapping each imported WPFD entry to the document it became, so a
+	 * second run does not import everything again. Not autoloaded.
+	 */
+	const MAP_OPTION = 'blt_documents_wpfd_map';
+
+	/**
 	 * Register the WP-CLI command when running under WP-CLI.
 	 *
 	 * @return void
@@ -70,13 +76,41 @@ class BLT_Documents_Migrator {
 		foreach ( $report['flagged'] as $flag ) {
 			WP_CLI::warning( $flag );
 		}
+
+		foreach ( $report['warnings'] as $warning ) {
+			WP_CLI::warning( $warning );
+		}
+	}
+
+	/**
+	 * Identity of a source entry across runs. Pure.
+	 *
+	 * The adapter's own 'id' wins. Otherwise the entry is identified by where it
+	 * sits and what it is called, not by its bytes: two WPFD documents may hold
+	 * identical content on purpose.
+	 *
+	 * @param array<string,mixed> $file Source entry.
+	 * @return string
+	 */
+	public static function source_key( array $file ) {
+		if ( isset( $file['id'] ) && '' !== (string) $file['id'] ) {
+			return 'id:' . (string) $file['id'];
+		}
+
+		$parts = array();
+
+		foreach ( array( 'category', 'path', 'title', 'filename' ) as $field ) {
+			$parts[] = isset( $file[ $field ] ) ? (string) $file[ $field ] : '';
+		}
+
+		return md5( implode( "\n", $parts ) );
 	}
 
 	/**
 	 * Perform (or simulate) the migration.
 	 *
 	 * @param bool $dry_run When true, nothing is written.
-	 * @return array{folders:int,imported:int,skipped:int,flagged:array<int,string>,log:array<int,string>}
+	 * @return array{folders:int,imported:int,skipped:int,flagged:array<int,string>,warnings:array<int,string>,log:array<int,string>}
 	 */
 	public static function run( $dry_run = false ) {
 		$log      = array();
@@ -87,6 +121,14 @@ class BLT_Documents_Migrator {
 
 		$categories = self::discover_categories();
 		$files      = self::discover_files();
+		$warnings   = array();
+		$map        = (array) get_option( self::MAP_OPTION, array() );
+
+		if ( empty( $files ) ) {
+			$warnings[] = __( 'No files were discovered, so no documents were imported. Supply them with the blt_documents_wpfd_files filter.', 'blt-documents' );
+		} else {
+			$warnings[] = __( 'WP File Download access restrictions are not imported. Imported documents are public unless a folder lock applies: review the locks now.', 'blt-documents' );
+		}
 
 		$log[] = sprintf( 'Discovered %d categories and %d files in WP File Download.', count( $categories ), count( $files ) );
 
@@ -118,9 +160,23 @@ class BLT_Documents_Migrator {
 		foreach ( $files as $file ) {
 			$label = isset( $file['title'] ) ? $file['title'] : ( isset( $file['path'] ) ? basename( $file['path'] ) : 'unknown' );
 
-			if ( ! empty( $file['password'] ) || ! empty( $file['expires'] ) ) {
+			$source = self::source_key( $file );
+
+			// Imported by an earlier run, and the document still exists (in the
+			// trash counts: somebody removed it on purpose).
+			if ( isset( $map[ $source ] ) && BLT_Documents_Files::get( $map[ $source ] ) ) {
+				$log[] = sprintf( 'Already imported: %s', $label );
+				++$skipped;
+				continue;
+			}
+
+			// Passwords and expiry dates have no equivalent here. Publishing such
+			// a file would expose what WPFD was protecting, so it stays a draft.
+			$restricted = ! empty( $file['password'] ) || ! empty( $file['expires'] );
+
+			if ( $restricted ) {
 				$flagged[] = sprintf(
-					'Flagged (password/expiration not carried to v1): %s',
+					'Imported as a draft (password/expiration not supported; review before publishing): %s',
 					$label
 				);
 			}
@@ -144,7 +200,7 @@ class BLT_Documents_Migrator {
 					'folder_id' => $folder_id,
 					'title'     => isset( $file['title'] ) ? $file['title'] : basename( $file['path'] ),
 					'file_type' => isset( $file['file_type'] ) ? $file['file_type'] : '',
-					'status'    => 'published',
+					'status'    => $restricted ? 'draft' : 'published',
 				)
 			);
 
@@ -168,6 +224,10 @@ class BLT_Documents_Migrator {
 				continue;
 			}
 
+			// Saved per file, so an interrupted run resumes where it stopped.
+			$map[ $source ] = (int) $file_id;
+			update_option( self::MAP_OPTION, $map, false );
+
 			$log[] = sprintf( 'Imported: %s', $label );
 			++$imported;
 		}
@@ -177,6 +237,7 @@ class BLT_Documents_Migrator {
 			'imported' => $imported,
 			'skipped'  => $skipped,
 			'flagged'  => $flagged,
+			'warnings' => $warnings,
 			'log'      => $log,
 		);
 	}
@@ -221,7 +282,8 @@ class BLT_Documents_Migrator {
 	 * The default reader returns nothing, because WPFD's file storage differs
 	 * across versions; supply a site-specific list via the filter below. Each
 	 * entry: [ 'title', 'filename', 'path' (absolute), 'category' (WPFD cat id),
-	 * 'file_type', 'password' (bool), 'expires' (bool) ].
+	 * 'file_type', 'password' (bool), 'expires' (bool), 'id' (optional, stable
+	 * identity used to skip the entry on a later run) ].
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */

@@ -77,11 +77,66 @@ class BLT_Documents_Uploader {
 			);
 		}
 
-		$allowed = self::allowed_mimes();
-		$check   = wp_check_filetype_and_ext( $upload['tmp_name'], $upload['name'], $allowed );
-		$ext     = $check['ext'] ? $check['ext'] : strtolower( pathinfo( $upload['name'], PATHINFO_EXTENSION ) );
+		return self::check_file( $upload['tmp_name'], $upload['name'] );
+	}
 
-		if ( ! $ext || ! isset( $allowed[ $ext ] ) ) {
+	/**
+	 * Decide the extension and content type of a local file, from its name and
+	 * its bytes. The one check behind both HTTP uploads and imports.
+	 *
+	 * @param string $path Absolute local path.
+	 * @param string $name Original filename.
+	 * @return array{ext:string,mime:string}|WP_Error
+	 */
+	public static function check_file( $path, $name ) {
+		if ( ! is_readable( $path ) ) {
+			return new WP_Error( 'blt_documents_unreadable', __( 'Source file is not readable.', 'blt-documents' ) );
+		}
+
+		// An empty document has nothing to publish, and R2 takes no empty body.
+		if ( (int) filesize( $path ) < 1 ) {
+			return new WP_Error( 'blt_documents_empty_file', __( 'The file is empty.', 'blt-documents' ) );
+		}
+
+		$allowed = self::allowed_mimes();
+		$check   = wp_check_filetype_and_ext( $path, $name, $allowed );
+		$found   = '';
+
+		// WordPress says only that name and content disagree, not what the content is.
+		if ( ( empty( $check['ext'] ) || empty( $check['type'] ) ) && function_exists( 'finfo_open' ) ) {
+			$finfo = finfo_open( FILEINFO_MIME_TYPE );
+			$found = $finfo ? (string) finfo_file( $finfo, $path ) : '';
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- First bytes of a local file.
+		$head = (string) file_get_contents( $path, false, null, 0, 1024 );
+
+		return self::resolve_type( $name, (array) $check, $found, $head, $allowed );
+	}
+
+	/**
+	 * The type decision itself. Pure.
+	 *
+	 * WordPress reports a file whose bytes do not match its extension as having
+	 * no type. That happens to genuine documents too (an old .doc read as
+	 * "CDFV2", a .csv read as plain text), so a mismatch alone falls back to the
+	 * extension. It is refused when the bytes are plainly something else: a web
+	 * page, a program or a script under a document's name, or a .pdf that does
+	 * not carry the PDF signature.
+	 *
+	 * @param string               $name    Original filename.
+	 * @param array<string,mixed>  $check   Result of wp_check_filetype_and_ext().
+	 * @param string               $found   Content type read from the bytes ('' = unknown,
+	 *                                      or WordPress accepted the file).
+	 * @param string               $head    First bytes of the file (1024 is enough).
+	 * @param array<string,string> $allowed Extension => mime map.
+	 * @return array{ext:string,mime:string}|WP_Error
+	 */
+	public static function resolve_type( $name, array $check, $found, $head, array $allowed ) {
+		// WordPress hands the extension back as typed ("PDF"); the map is lowercase.
+		$ext = strtolower( ! empty( $check['ext'] ) ? (string) $check['ext'] : (string) pathinfo( (string) $name, PATHINFO_EXTENSION ) );
+
+		if ( '' === $ext || ! isset( $allowed[ $ext ] ) ) {
 			return new WP_Error(
 				'blt_documents_bad_type',
 				sprintf(
@@ -92,9 +147,61 @@ class BLT_Documents_Uploader {
 			);
 		}
 
-		$mime = $check['type'] ? $check['type'] : $allowed[ $ext ];
+		$found   = strtolower( trim( (string) $found ) );
+		$is_text = 0 === strpos( (string) $allowed[ $ext ], 'text/' );
+		$foreign = '' !== $found && ! $is_text && in_array( $found, self::foreign_types(), true );
 
-		return array( 'ext' => $ext, 'mime' => $mime );
+		// Acrobat's own rule: the signature may follow up to 1024 bytes of leading junk.
+		if ( $foreign || ( 'pdf' === $ext && false === strpos( substr( (string) $head, 0, 1024 ), '%PDF-' ) ) ) {
+			return new WP_Error(
+				'blt_documents_content_mismatch',
+				sprintf(
+					/* translators: %s: file extension, e.g. pdf. */
+					__( 'The contents of this file are not a .%s document. Check that you chose the right file.', 'blt-documents' ),
+					$ext
+				)
+			);
+		}
+
+		return array(
+			'ext'  => $ext,
+			'mime' => ! empty( $check['type'] ) ? (string) $check['type'] : (string) $allowed[ $ext ],
+		);
+	}
+
+	/**
+	 * Detected content types that are never a document, whatever the file is
+	 * called: web pages, programs and scripts.
+	 *
+	 * @return array<int,string>
+	 */
+	private static function foreign_types() {
+		return array(
+			'text/html',
+			'application/xhtml+xml',
+			'application/x-dosexec',
+			'application/x-msdownload',
+			'application/vnd.microsoft.portable-executable',
+			'application/x-executable',
+			'application/x-pie-executable',
+			'application/x-sharedlib',
+			'application/x-elf',
+			'application/x-mach-binary',
+			'text/x-php',
+			'application/x-php',
+			'application/x-httpd-php',
+			'text/x-shellscript',
+			'application/x-shellscript',
+			'application/x-sh',
+			'text/javascript',
+			'application/javascript',
+			'application/x-javascript',
+			'text/x-python',
+			'text/x-script.python',
+			'text/x-perl',
+			'text/x-ruby',
+			'text/x-msdos-batch',
+		);
 	}
 
 	/**
@@ -152,17 +259,13 @@ class BLT_Documents_Uploader {
 			return new WP_Error( 'blt_documents_unreadable', __( 'Source file is not readable.', 'blt-documents' ) );
 		}
 
-		$allowed = self::allowed_mimes();
-		$check   = wp_check_filetype_and_ext( $path, $original_name, $allowed );
-		$ext     = $check['ext'] ? $check['ext'] : strtolower( pathinfo( $original_name, PATHINFO_EXTENSION ) );
+		$valid = self::check_file( $path, $original_name );
 
-		if ( ! $ext || ! isset( $allowed[ $ext ] ) ) {
-			return new WP_Error( 'blt_documents_bad_type', __( 'Unsupported file type for import.', 'blt-documents' ) );
+		if ( is_wp_error( $valid ) ) {
+			return $valid;
 		}
 
-		$mime = $check['type'] ? $check['type'] : $allowed[ $ext ];
-
-		return self::persist( $file, $path, $original_name, $mime, $ext, $notes );
+		return self::persist( $file, $path, $original_name, $valid['mime'], $valid['ext'], $notes );
 	}
 
 	/**
@@ -182,9 +285,14 @@ class BLT_Documents_Uploader {
 		$folder_slug = $folder ? $folder->slug : 'root';
 		$file_slug   = BLT_Documents_Files::file_slug( $file );
 		$version_no  = BLT_Documents_Versions::next_version_number( $file->id );
-		$key         = BLT_Documents_Worker_Client::object_key( $folder_slug, $file_slug, $version_no, $ext );
 		$sha256      = hash_file( 'sha256', $path );
 		$size        = (int) filesize( $path );
+
+		if ( ! $sha256 ) {
+			return new WP_Error( 'blt_documents_read_failed', __( 'Could not read the upload file.', 'blt-documents' ) );
+		}
+
+		$key = BLT_Documents_Worker_Client::object_key( $folder_slug, $file_slug, $version_no, $ext, $sha256 );
 
 		$put = BLT_Documents_Worker_Client::put_object( $key, $path, $mime, $sha256 );
 
@@ -192,7 +300,11 @@ class BLT_Documents_Uploader {
 			return $put;
 		}
 
-		$version_id = BLT_Documents_Versions::create(
+		// The number above was read before the transfer. If an overlapping upload
+		// of this document took it meanwhile, the next free one is used. The key
+		// keeps the number it was stored under: it is saved per version and never
+		// recomputed, so the two do not have to agree.
+		$version_id = BLT_Documents_Versions::create_numbered(
 			array(
 				'file_id'           => $file->id,
 				'version_number'    => $version_no,
@@ -210,7 +322,9 @@ class BLT_Documents_Uploader {
 			return new WP_Error( 'blt_documents_version_failed', __( 'The file was stored but the version record could not be saved.', 'blt-documents' ) );
 		}
 
-		BLT_Documents_Files::set_current_version( $file->id, $version_id );
+		if ( ! BLT_Documents_Files::set_current_version( $file->id, $version_id ) ) {
+			return new WP_Error( 'blt_documents_current_failed', __( 'The new version was saved but could not be made the current one.', 'blt-documents' ) );
+		}
 
 		return $version_id;
 	}

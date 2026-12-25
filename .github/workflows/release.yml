@@ -1,4 +1,13 @@
 name: Release
+
+# Every merge to main publishes a GitHub Release whose asset
+# blt-documents-<version>.zip is what installed sites self-update from.
+#
+# One job, one checkout: the checks run on exactly the tree that gets tagged,
+# so nothing unverified can ship. The version bump covers every commit since
+# the last release tag (not just this push), so a run that was superseded,
+# skipped or failed is picked up by the next one and its #minor / #major
+# marker is not lost.
 on:
   push:
     branches: [main]
@@ -9,78 +18,235 @@ on:
         type: choice
         options: [patch, minor, major]
         default: patch
+
 permissions:
   contents: write
+
 concurrency:
   group: release-main
   cancel-in-progress: false
+
 jobs:
   release:
-    if: github.actor != 'github-actions[bot]'
+    # The bot's own version-bump push never re-triggers (pushes made with
+    # GITHUB_TOKEN do not start workflows); the actor guard is a second layer.
+    # Releases are only ever cut from main, including manual dispatches.
+    if: github.actor != 'github-actions[bot]' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      # Always the tip of main, with full history and tags, so the bump starts
+      # from the latest released version even if an earlier run just pushed one.
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-          coverage: none
-      - name: Determine bump level
-        id: level
+
+      # ---------- Decide what this run should do ----------
+      - name: Plan
+        id: plan
+        env:
+          INPUT_BUMP: ${{ github.event.inputs.bump }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          LEVEL="${{ github.event.inputs.bump }}"
-          if [ -z "$LEVEL" ]; then
-            LEVEL=patch
-            RANGE="${{ github.event.before }}..${{ github.sha }}"
-            if ! MESSAGES=$(git log --format=%B "$RANGE" 2>/dev/null); then
-              MESSAGES=$(git log -1 --format=%B "${{ github.sha }}")
-            fi
-            case "$MESSAGES" in
-              *'#major'*) LEVEL=major ;;
-              *'#minor'*) LEVEL=minor ;;
-            esac
+          set -euo pipefail
+
+          CURRENT=$(sed -n 's/^ \* Version:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' blt-documents.php | head -n1)
+          if [ -z "$CURRENT" ]; then
+            echo "::error::Could not read the Version: header from blt-documents.php."
+            exit 1
           fi
-          echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
+
+          LAST=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)
+          if [ -n "$LAST" ]; then
+            COUNT=$(git rev-list --count "${LAST}..HEAD")
+            MESSAGES=$(git log --format=%B "${LAST}..HEAD")
+          else
+            COUNT=1
+            MESSAGES=$(git log -20 --format=%B)
+          fi
+
+          # Does the latest tag already have a published release with its zip?
+          PUBLISHED=no
+          if [ -n "$LAST" ]; then
+            ASSETS=$(gh release view "$LAST" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+              --jq 'if .isDraft then "" else ([.assets[].name] | join("\n")) end' 2>/dev/null || true)
+            if printf '%s\n' "$ASSETS" | grep -qx "blt-documents-${LAST#v}.zip"; then
+              PUBLISHED=yes
+            fi
+          fi
+
+          LEVEL=patch
+          if [ "$COUNT" -eq 0 ] && [ -n "$LAST" ] && [ "$PUBLISHED" = "no" ] && [ "${LAST#v}" = "$CURRENT" ]; then
+            # The tag exists but its release never got published (an earlier
+            # run died after pushing). Finish that release instead of bumping.
+            MODE=republish
+          elif [ "$COUNT" -eq 0 ] && [ "$EVENT_NAME" = "push" ]; then
+            # Nothing new since the last release: an earlier run already shipped this.
+            MODE=none
+          else
+            MODE=release
+            if [ -n "$INPUT_BUMP" ]; then
+              LEVEL="$INPUT_BUMP"
+            else
+              case "$MESSAGES" in
+                *'#major'*) LEVEL=major ;;
+                *'#minor'*) LEVEL=minor ;;
+              esac
+            fi
+          fi
+
+          echo "Last tag: ${LAST:-none} | commits since: ${COUNT} | published: ${PUBLISHED} | mode: ${MODE} | level: ${LEVEL}"
+          {
+            echo "mode=$MODE"
+            echo "level=$LEVEL"
+            echo "current=$CURRENT"
+          } >> "$GITHUB_OUTPUT"
+
+      # ---------- Verify the exact tree being released ----------
+      - uses: shivammathur/setup-php@v2
+        if: steps.plan.outputs.mode != 'none'
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Lint PHP on 7.4 (minimum supported version)
+        if: steps.plan.outputs.mode != 'none'
+        run: |
+          set -euo pipefail
+          find . \( -path ./vendor -o -path ./includes/lib -o -path ./worker -o -path ./node_modules -o -path ./build \) -prune -o -name '*.php' -print0 \
+            | xargs -0 -r -n1 php -l
+
+      - uses: shivammathur/setup-php@v2
+        if: steps.plan.outputs.mode != 'none'
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: wp-cli
+      - name: PHP tests
+        if: steps.plan.outputs.mode != 'none'
+        run: |
+          set -euo pipefail
+          composer install --no-interaction --no-progress
+          vendor/bin/phpunit
+
+      - uses: actions/setup-node@v4
+        if: steps.plan.outputs.mode != 'none'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Worker typecheck and tests
+        if: steps.plan.outputs.mode != 'none'
+        working-directory: worker
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run typecheck
+          npm test
+
+      # ---------- Bump ----------
       - name: Bump version
         id: bump
+        if: steps.plan.outputs.mode != 'none'
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+          LEVEL: ${{ steps.plan.outputs.level }}
+          CURRENT: ${{ steps.plan.outputs.current }}
         run: |
-          VERSION=$(php .github/scripts/bump-version.php "${{ steps.level.outputs.level }}")
+          set -euo pipefail
+          if [ "$MODE" = "republish" ]; then
+            VERSION="$CURRENT"
+          else
+            VERSION=$(php .github/scripts/bump-version.php "$LEVEL")
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Sanity-check version consistency
+        if: steps.plan.outputs.mode != 'none'
+        env:
+          V: ${{ steps.bump.outputs.version }}
         run: |
-          V="${{ steps.bump.outputs.version }}"
+          set -euo pipefail
           php -l blt-documents.php
-          grep -q "^ \* Version:[[:space:]]*${V}\$" blt-documents.php
-          grep -q "define( 'BLT_DOCUMENTS_VERSION', '${V}' );" blt-documents.php
-          grep -q "^Stable tag: ${V}\$" readme.txt
-      - name: Commit, tag, push
+          grep -qF " * Version:           ${V}" blt-documents.php
+          grep -qF "define( 'BLT_DOCUMENTS_VERSION', '${V}' );" blt-documents.php
+          grep -qxF "Stable tag: ${V}" readme.txt
+
+      - name: Guard against an existing tag
+        if: steps.plan.outputs.mode == 'release'
+        env:
+          V: ${{ steps.bump.outputs.version }}
         run: |
-          V="${{ steps.bump.outputs.version }}"
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/v${V}" >/dev/null; then
+            echo "::error title=Tag already exists::v${V} exists locally. Refusing to publish a duplicate release."
+            exit 1
+          fi
+          REMOTE_TAG=$(git ls-remote --tags origin "refs/tags/v${V}")
+          if [ -n "$REMOTE_TAG" ]; then
+            echo "::error title=Tag already exists::v${V} exists on origin. Refusing to publish a duplicate release."
+            exit 1
+          fi
+
+      # ---------- Build ----------
+      # Built and verified BEFORE anything is pushed, so a packaging failure
+      # cannot leave a bump commit or tag without a release. The zip is built
+      # from this working tree, which is exactly what gets committed and tagged.
+      - name: Build and verify distribution zip
+        if: steps.plan.outputs.mode != 'none'
+        env:
+          V: ${{ steps.bump.outputs.version }}
+        run: bash .github/scripts/build-zip.sh "$V" --check-version
+
+      # ---------- Publish ----------
+      - name: Commit, tag, push
+        if: steps.plan.outputs.mode == 'release'
+        env:
+          V: ${{ steps.bump.outputs.version }}
+        run: |
+          set -euo pipefail
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore(release): v${V} [skip ci]"
-          git tag "v${V}"
-          git pull --rebase origin main
-          git push origin main --follow-tags
-      - name: Build distribution zip
-        run: |
-          V="${{ steps.bump.outputs.version }}"
-          mkdir -p build/blt-documents
-          rsync -a --exclude-from=.distignore --exclude=.git --exclude=.github ./ build/blt-documents/
-          cd build && zip -rq "blt-documents-${V}.zip" blt-documents
-      - name: Verify zip contents
-        run: |
-          V="${{ steps.bump.outputs.version }}"
-          Z="build/blt-documents-${V}.zip"
-          LIST=$(unzip -l "$Z")
-          echo "$LIST" | awk '{print $4}' | grep -q '^blt-documents/blt-documents\.php$'
-          echo "$LIST" | grep -q 'blt-documents/includes/lib/plugin-update-checker/plugin-update-checker\.php'
-          ! echo "$LIST" | grep -qE 'blt-documents/(tests|tasks|worker|vendor)/'
-          unzip -p "$Z" blt-documents/blt-documents.php | grep -q "Version:[[:space:]]*${V}"
-      - name: Create GitHub release
+          git tag -a "v${V}" -m "v${V}"
+          # Commit and tag are published together or not at all. If main moved
+          # since checkout the push is rejected and nothing is released; the
+          # run triggered by that newer push releases everything since the
+          # last tag, including this merge.
+          git push --atomic origin main "refs/tags/v${V}"
+
+      - name: Publish GitHub release
+        if: steps.plan.outputs.mode != 'none'
         env:
-          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.bump.outputs.version }}
         run: |
-          V="${{ steps.bump.outputs.version }}"
-          gh release create "v${V}" --repo "$GITHUB_REPOSITORY" --title "v${V}" --generate-notes --target main "build/blt-documents-${V}.zip"
+          set -euo pipefail
+          ZIP="build/blt-documents-${V}.zip"
+
+          publish() {
+            if gh release view "v${V}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              # A partial or draft release from an earlier attempt: complete it.
+              gh release upload "v${V}" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY" \
+                && gh release edit "v${V}" --draft=false --repo "$GITHUB_REPOSITORY"
+            else
+              gh release create "v${V}" --repo "$GITHUB_REPOSITORY" --title "v${V}" \
+                --generate-notes --verify-tag "$ZIP"
+            fi
+          }
+
+          for attempt in 1 2 3 4; do
+            if publish; then
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error title=Release not published::v${V} is tagged but has no release. Re-run this workflow to finish it."
+              exit 1
+            fi
+            sleep $((attempt * 20))
+          done
+
+          # The update checker needs the zip on a published (non-draft) release.
+          gh release view "v${V}" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'if .isDraft then "draft" else ([.assets[].name] | join("\n")) end' \
+            | grep -qx "blt-documents-${V}.zip"

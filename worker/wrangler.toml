@@ -20,13 +20,27 @@ zone_name = "s-fx.com"
 binding = "BUCKET"
 bucket_name = "blt-documents"
 
-# WORKER_SECRET is a SECRET, not a plaintext var. Set it out of band with:
+# WORKER_SECRET is a SECRET, not a plaintext var. It is the MASTER secret; set it
+# out of band with:
 #   wrangler secret put WORKER_SECRET
-# and paste the SAME value into the plugin's Settings → Worker Secret field.
-# Do NOT commit the secret value here.
+# Do NOT commit the value here.
+#
+# Multi-tenant (this deployment): give each WordPress site its OWN derived secret
+#   npm run site-secret -- <site-id>
+# and paste that into the plugin's Settings → Worker Secret field. Never paste
+# the master into a site. See DEPLOY.md.
 
+[vars]
+# "true" refuses requests signed with the master secret, so a site can only ever
+# use its derived secret. Set "false" only for a single-tenant deployment where
+# the one site is configured with the master itself.
+REQUIRE_SITE_KEYS = "true"
+# Re-key or disable ONE site without touching the others: "site:epoch" pairs.
+# Raise a site's number, mint its new secret with
+#   npm run site-secret -- <site-id> <epoch>
+# and paste it into that site. Epoch 0 disables the site. Unlisted sites are at 1.
+# SITE_KEY_EPOCHS = "acme123:2, formerclient:0"
 # Optional freshness window (seconds); must match the plugin's MAX_SKEW (300).
-# [vars]
 # MAX_SKEW = "300"
 
 [observability]

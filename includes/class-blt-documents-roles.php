@@ -16,8 +16,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   - blt_manage_documents      Upload/replace/organize + generate shortcodes.
  *   - blt_view_document_history See and download prior (non-current) versions.
  *
- * Everyone else (including logged-out visitors) can only ever reach the
- * current version of a published document.
+ * Everyone else reaches the current version of a published document, subject to
+ * its permission lock (BLT_Documents_Access), and its prior versions only where
+ * the document's history setting opens them to viewers.
  */
 class BLT_Documents_Roles {
 
@@ -29,7 +30,8 @@ class BLT_Documents_Roles {
 	/**
 	 * Add capabilities to administrators and create the Board Member role.
 	 *
-	 * Called on activation.
+	 * Called on activation, and once for each site that activation did not
+	 * reach (BLT_Documents_Activator::maybe_setup()).
 	 *
 	 * @return void
 	 */
@@ -47,10 +49,26 @@ class BLT_Documents_Roles {
 			self::BOARD_MEMBER_ROLE,
 			__( 'Board Member', 'blt-documents' ),
 			array(
-				'read'              => true,
-				self::CAP_HISTORY   => true,
+				'read'            => true,
+				self::CAP_HISTORY => true,
 			)
 		);
+	}
+
+	/**
+	 * Whether this site shows any trace of add() having run.
+	 *
+	 * True when the Board Member role exists or administrators hold either
+	 * capability. Used to tell a site that was never set up from one where an
+	 * administrator has since taken some of it away on purpose.
+	 *
+	 * @return bool
+	 */
+	public static function is_installed() {
+		$admin = get_role( 'administrator' );
+
+		return null !== get_role( self::BOARD_MEMBER_ROLE )
+			|| ( $admin && ( $admin->has_cap( self::CAP_MANAGE ) || $admin->has_cap( self::CAP_HISTORY ) ) );
 	}
 
 	/**

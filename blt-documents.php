@@ -112,14 +112,14 @@ BLT_Family_Updates::apply(
 // (probing admin/ as a fallback), matching the WordPress file-naming scheme
 // used across the BLT plugin family.
 spl_autoload_register(
-	function ( $class ) {
+	function ( $class_name ) {
 		$prefix = 'BLT_Documents_';
 
-		if ( 0 !== strpos( $class, $prefix ) ) {
+		if ( 0 !== strpos( $class_name, $prefix ) ) {
 			return;
 		}
 
-		$relative = substr( $class, strlen( $prefix ) );
+		$relative = substr( $class_name, strlen( $prefix ) );
 		$relative = strtolower( str_replace( '_', '-', $relative ) );
 		$file     = 'class-blt-documents-' . $relative . '.php';
 
@@ -151,7 +151,13 @@ add_action(
 		// Idempotent schema upgrade for file-copy updates that skip activation.
 		add_action( 'init', array( 'BLT_Documents_Schema', 'maybe_upgrade' ), 0 );
 
-		// Public download endpoint + shortcode front-end.
+		// One-time, per-site setup (settings, site id, roles). The activation
+		// hook reaches a single site, so on a network every other site gets it
+		// here on its first request.
+		add_action( 'init', array( 'BLT_Documents_Activator', 'maybe_setup' ), 0 );
+
+		// Static share links, REST download endpoint + shortcode front-end.
+		BLT_Documents_Links::init();
 		BLT_Documents_REST::init();
 		BLT_Documents_Render::init();
 
