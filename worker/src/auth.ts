@@ -119,3 +119,90 @@ export function isSafeKey(key: unknown): key is string {
 		!key.startsWith('/')
 	);
 }
+
+/*
+ * Tenant isolation.
+ *
+ * One Worker + one bucket can serve many sites. Each site is given its own
+ * secret derived from the master WORKER_SECRET, and may only touch keys under
+ * its own "{site}/" prefix.
+ */
+
+/** Domain-separation prefix for site-secret derivation. Changing it rotates every site. */
+export const SITE_SECRET_CONTEXT = 'blt-documents:site:';
+
+/**
+ * Derive a site's secret: lowercase-hex HMAC-SHA256(master, context + site).
+ *
+ * `epoch` lets one site be re-keyed without touching the others: epoch 1 (the
+ * default) signs "context + site"; any later epoch signs "context + site:epoch".
+ * A site id can never contain ":", so the two forms cannot collide.
+ *
+ * scripts/site-secret.mjs is the operator-side twin; both are pinned to the
+ * same known vectors in the tests.
+ */
+export async function deriveSiteSecret(master: string, site: string, epoch = 1): Promise<string> {
+	return hmacHex(master, SITE_SECRET_CONTEXT + site + (epoch > 1 ? `:${epoch}` : ''));
+}
+
+/**
+ * Parse the SITE_KEY_EPOCHS var: "site:epoch" pairs separated by commas,
+ * semicolons or whitespace, e.g. "acme:2, oldclient:0". Epoch 0 disables a
+ * site outright; a site that is not listed is at epoch 1.
+ *
+ * FAILS CLOSED: this var is how a leaked secret is revoked, so an entry that
+ * cannot be read must never silently fall back to "epoch 1, still valid".
+ * Anything unparseable throws, and the caller refuses every request until the
+ * config is fixed. Whitespace around the colon is tolerated. If a site is
+ * listed more than once, 0 (disabled) wins, otherwise the highest epoch wins.
+ */
+export function parseSiteEpochs(raw: unknown): Map<string, number> {
+	const epochs = new Map<string, number>();
+	if (raw === undefined || raw === null || raw === '') {
+		return epochs;
+	}
+	if (typeof raw !== 'string') {
+		throw new Error('SITE_KEY_EPOCHS must be a string of "site:epoch" pairs.');
+	}
+	const entries = raw
+		.replace(/\s*:\s*/g, ':')
+		.split(/[\s,;]+/)
+		.filter((entry) => entry !== '');
+	for (const entry of entries) {
+		const match = /^([a-z0-9][a-z0-9_-]{0,63}):(\d{1,6})$/.exec(entry);
+		if (!match) {
+			throw new Error(`SITE_KEY_EPOCHS has an entry that is not "site:epoch": ${JSON.stringify(entry.slice(0, 80))}`);
+		}
+		const site = match[1];
+		const epoch = Number(match[2]);
+		const seen = epochs.get(site);
+		if (seen === undefined) {
+			epochs.set(site, epoch);
+		} else if (seen !== 0) {
+			epochs.set(site, epoch === 0 ? 0 : Math.max(seen, epoch));
+		}
+	}
+	return epochs;
+}
+
+/** Whether a site id is safe to use as a single key path segment. */
+export function isValidSite(site: unknown): site is string {
+	return typeof site === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(site);
+}
+
+/**
+ * Whether a key lies inside a site's own prefix.
+ *
+ * The site must be valid, the key must start with "{site}/" (case-sensitive),
+ * and every segment after the prefix must be a real name (no empty, "." or ".."
+ * segments). Call isSafeKey() first for the character-set rules.
+ */
+export function keyBelongsToSite(key: string, site: unknown): boolean {
+	if (!isValidSite(site) || !key.startsWith(`${site}/`)) {
+		return false;
+	}
+	return key
+		.slice(site.length + 1)
+		.split('/')
+		.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}

@@ -32,6 +32,9 @@ class BLT_Documents_Settings {
 			'site_id'                  => '',
 			'max_upload_mb'            => 50,
 			'file_types'               => array( 'Bylaws', 'Rules & Regs', 'Minutes', 'Policy', 'Deed' ),
+			'link_base'                => 'doc',
+			'pdf_inline'               => false,
+			'history_access_default'   => 'restricted',
 			'delete_data_on_uninstall' => false,
 		);
 	}
@@ -69,18 +72,18 @@ class BLT_Documents_Settings {
 	/**
 	 * Get a single setting. The worker_secret is transparently decrypted.
 	 *
-	 * @param string $key     Setting key.
-	 * @param mixed  $default Fallback when unset.
+	 * @param string $key      Setting key.
+	 * @param mixed  $fallback Fallback when unset.
 	 * @return mixed
 	 */
-	public static function get( $key, $default = null ) {
+	public static function get( $key, $fallback = null ) {
 		$all = self::all();
 
 		if ( 'worker_secret' === $key ) {
 			return BLT_Documents_Crypto::decrypt( $all['worker_secret'] );
 		}
 
-		return array_key_exists( $key, $all ) ? $all[ $key ] : $default;
+		return array_key_exists( $key, $all ) ? $all[ $key ] : $fallback;
 	}
 
 	/**
@@ -88,6 +91,8 @@ class BLT_Documents_Settings {
 	 *
 	 * The worker_secret is encrypted at rest; a blank submitted secret
 	 * preserves the previously stored value (so the field can render masked).
+	 * Any other field missing from the input keeps its stored value, except
+	 * checkboxes, which browsers omit when unchecked.
 	 *
 	 * @param array<string,mixed> $input Raw input (already unslashed).
 	 * @return array<string,mixed> The stored settings.
@@ -98,7 +103,7 @@ class BLT_Documents_Settings {
 
 		$clean['worker_url'] = isset( $input['worker_url'] )
 			? esc_url_raw( trim( $input['worker_url'] ) )
-			: '';
+			: $current['worker_url'];
 
 		if ( isset( $input['worker_secret'] ) && '' !== trim( (string) $input['worker_secret'] ) ) {
 			$clean['worker_secret'] = BLT_Documents_Crypto::encrypt( trim( (string) $input['worker_secret'] ) );
@@ -116,11 +121,28 @@ class BLT_Documents_Settings {
 
 		$clean['max_upload_mb'] = isset( $input['max_upload_mb'] )
 			? max( 1, min( 500, absint( $input['max_upload_mb'] ) ) )
-			: 50;
+			: $current['max_upload_mb'];
 
 		$clean['file_types'] = self::sanitize_file_types(
 			isset( $input['file_types'] ) ? $input['file_types'] : $current['file_types']
 		);
+
+		// An empty or reserved base keeps the previous one: changing it breaks
+		// every share link already handed out. So does a base other content
+		// already has addresses under, which the share links would take over.
+		$link_base = BLT_Documents_Links::sanitize_base( isset( $input['link_base'] ) ? $input['link_base'] : '' );
+
+		if ( '' !== $link_base && '' !== BLT_Documents_Links::base_collision( $link_base ) ) {
+			$link_base = '';
+		}
+
+		$clean['link_base']  = '' !== $link_base ? $link_base : $current['link_base'];
+		$clean['pdf_inline'] = ! empty( $input['pdf_inline'] );
+
+		$clean['history_access_default'] = isset( $input['history_access_default'] )
+			&& in_array( $input['history_access_default'], array( 'restricted', 'viewers' ), true )
+				? $input['history_access_default']
+				: $current['history_access_default'];
 
 		$clean['delete_data_on_uninstall'] = ! empty( $input['delete_data_on_uninstall'] );
 

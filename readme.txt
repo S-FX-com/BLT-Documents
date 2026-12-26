@@ -2,81 +2,170 @@
 Contributors: sfxcom
 Tags: documents, downloads, versioning, cloudflare, r2
 Requires at least: 6.0
-Tested up to: 6.8
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Secure, versioned document delivery for governance boards. Files live in a private Cloudflare R2 bucket behind an HMAC-gated Worker — never crawlable, never hotlinkable.
+Secure, versioned document delivery for governance boards. Files stay in a private Cloudflare R2 bucket behind an HMAC-signed Worker.
 
 == Description ==
 
-BLT Documents is a narrow, hardened replacement for heavier file-download
-plugins. It is built for one job: letting a board publish the current version
-of its controlling documents (bylaws, rules & regulations, minutes, policies,
-deeds) reliably and privately.
+BLT Documents publishes the controlling documents of a governance board
+(bylaws, rules and regulations, minutes, policies, deeds). Documents are kept in
+folders. Each document has a share link that always serves its current version,
+and an admin can replace the file at any time. Earlier versions are kept.
 
-* **Real version control.** Replacing a file keeps the old one forever. The
-  live download always serves the current version; prior versions are retained
-  but reachable only by authorized roles.
-* **Nothing is crawlable or hotlinkable.** No file — current or historical —
-  ever has a persistent, public, or guessable URL. Each download is minted
-  per-request and expires immediately. Serving routes send
-  `noindex, nofollow` and are disallowed in robots.txt.
-* **Defense in depth.** WordPress checks the user's capability before anything
-  reaches storage; a self-hosted Cloudflare Worker independently requires a
-  valid HMAC-signed, short-TTL request before it will touch the private R2
-  bucket.
-* **A simple shortcode.** `[blt_documents folder="governing-documents"]` drops
-  a folder's current documents into any page as a minimal, responsive table.
+* **Share links.** Every document has a stable link, such as /doc/bylaws/, that
+  always serves the current version. A link to a specific version, such as
+  /doc/bylaws/v/3/, is available to the visitors allowed to open it. The link
+  base can be changed in the settings.
+* **Permission locks.** Set access per folder and per document: inherit, public,
+  logged-in users, or specific roles. A document uses its own lock, or else the
+  nearest folder's, or else is public. Drafts are visible to managers only.
+  Trashed documents are never served.
+* **Previous versions.** Choose for each document whether earlier versions are
+  restricted to the history role, or open to anyone who can open the document.
+  The site default applies to documents set to default.
+* **Display options.** Show documents with the shortcode as a table, a list,
+  cards or a folder tree, and show a single document as a button, a link, a card
+  or a table row. Folders can be nested. Links are real HTML links and work
+  without JavaScript.
+* **Private storage.** Files are stored in a private Cloudflare R2 bucket with
+  no public access. The browser talks only to WordPress. A self-hosted Worker
+  checks a signed, short-lived request before it reads or writes storage.
+  Each site uses its own derived secret.
+* **Noindex.** Document responses send `noindex, nofollow` and the share-link
+  paths are disallowed in robots.txt.
+* **Migration.** A WP-CLI command creates folders from WP File Download
+  categories. It imports files only when a `blt_documents_wpfd_files` filter
+  supplies the list.
 
 = Roles =
 
-* **Manage documents** (`blt_manage_documents`) — upload, replace, organize
-  folders, generate shortcodes. Administrators by default.
-* **View document history** (`blt_view_document_history`) — see and download
-  prior versions. Administrators and the new **Board Member** role.
-* Everyone else, including logged-out visitors, only ever reaches the current
-  version of a published document.
+* **Manage documents** (`blt_manage_documents`): upload, replace and organize
+  documents and folders, set permission locks, and change settings.
+  Administrators by default.
+* **View document history** (`blt_view_document_history`): open earlier versions
+  of documents whose previous-versions setting is restricted. Administrators and
+  the **Board Member** role.
+* Everyone else sees the documents their permission lock allows, and the
+  current version of each one.
 
 = Architecture =
 
 WordPress plugin (control plane) + self-hosted Cloudflare Worker
-(enforcement/delivery plane) + Cloudflare R2 (private storage). See the bundled
-worker/DEPLOY.md for the Worker setup runbook.
+(enforcement and delivery plane) + Cloudflare R2 (private storage). The Worker
+source and its setup runbook are in the GitHub repository, not in the plugin zip:
+https://github.com/S-FX-com/BLT-Documents/blob/main/worker/DEPLOY.md
 
 == Installation ==
 
 1. Install and activate the plugin.
-2. Deploy the Cloudflare Worker (see `worker/DEPLOY.md`), create the private R2
-   bucket, and set a shared `WORKER_SECRET`.
-3. In **BLT Documents → Settings**, enter the Worker URL and the same secret,
-   then click **Test Connection**.
-4. Create a folder, add documents, and drop `[blt_documents folder="..."]` onto
-   any page.
+2. Deploy the Cloudflare Worker from the GitHub repository, following
+   https://github.com/S-FX-com/BLT-Documents/blob/main/worker/DEPLOY.md
+   (upgrading from 1.1: see Upgrade Notice first). Create the private R2 bucket
+   and set the master `WORKER_SECRET`.
+3. Copy the site's Site ID from **BLT Documents → Settings**. Ask the Worker
+   operator for this site's secret, derived from the master for that Site ID
+   (`npm run site-secret -- <site-id>` in the worker directory).
+4. In **BLT Documents → Settings**, enter the Worker URL and the site's secret,
+   then click **Test Connection**. **Max upload size (MB)** defaults to 50. Keep
+   it below the request-body cap of the Cloudflare zone serving the Worker: 100
+   MB on Free and Pro, 200 MB on Business, higher on Enterprise. The setting
+   accepts up to 500, but Cloudflare refuses a larger upload with HTTP 413.
+5. Create a folder, add documents, and copy a document's share link, or place
+   `[blt_documents folder="..."]` or `[blt_document slug="..."]` on a page.
 
 == Frequently Asked Questions ==
 
 = Where are the files stored? =
 
-In a private Cloudflare R2 bucket with no public access. The plugin never
-exposes a file URL; downloads are streamed through a nonce/capability-gated
-WordPress route.
+In a private Cloudflare R2 bucket with no public access. The plugin does not
+expose a file URL. Documents are served through WordPress share links, which
+apply the permission locks on every request.
 
 = Can search engines index the documents? =
 
-No. Serving routes emit `noindex, nofollow`, the route is disallowed in
-robots.txt, and there is no static URL to crawl.
+Document contents are kept out of search indexes by `noindex, nofollow` headers
+and by robots.txt. A share link published elsewhere may still be listed as a bare
+URL, including the document's link name. The robots.txt rule covers only the
+/{base}/ form of the link, not plain permalinks (?blt_doc=). A public document's
+share link can be opened by anyone who has it, so do not treat a link as secret.
 
 = Are old versions ever deleted? =
 
-Never by the plugin. Replacing a file appends a new version and retains the
-old one. R2 object lifecycle is managed in Cloudflare if ever needed.
+The plugin never deletes stored versions. Replacing a file adds a new version and
+keeps the old one. Removing a document moves it to the trash, which keeps its
+versions.
+
+= Can I change the share-link address? =
+
+Yes. Set the link base in the settings. The address must not be reserved by
+WordPress (such as one starting with "wp-", or "feed" or "page"). The previous
+base is kept when the new one is rejected.
+
+Changing the base, or a document's link name, stops the previously shared links
+from working; there is no redirect. Choose both before sharing links.
+
+= Why does a document say "Document managers only"? =
+
+The lock that applies to it (its own or a folder's) is "Specific roles" with no
+role selected; or the document was restored from the trash after its folder was
+deleted; or it refers to a folder that no longer exists, to a folder chain that
+loops, or to a stored value the plugin does not recognize. Only managers can then
+open it. Choose at least one role or another access level on the document or
+folder that sets the lock. For a missing folder, you can also move the document
+to a folder that exists.
 
 == Changelog ==
+
+= 1.2.0 =
+* Static share links: /{base}/{slug}/ always serves the current version and
+  /{base}/{slug}/v/{n}/ serves a specific one to the visitors allowed to open it.
+  Plain permalinks use ?blt_doc=slug and &blt_v=n. The link base is configurable.
+* Permission locks per folder and per document: inherit, public, logged-in users,
+  or specific roles. Drafts are manager-only and trashed documents are not served.
+* Previous versions per document (default, restricted, viewers) with a site
+  default setting.
+* Display: [blt_documents] views table, list, cards and tree; [blt_document]
+  views button, link, card and row. Lists can hide or show documents the viewer
+  may not open.
+* Nested folders. Renaming a folder no longer changes its slug.
+* Database schema 1.1.0 with an automatic upgrade. Slugs are backfilled, and a
+  document that pointed at a deleted folder is moved to the top level.
+* New settings: link base, inline PDF display, and the default for previous
+  versions.
+* Uploads are streamed from disk. Storage keys include a fragment of the file's
+  SHA-256 (v{n}-{sha12}.{ext}).
+* Fixed a fatal error on front-end and REST downloads in 1.1.0, which called an
+  admin-only WordPress function.
+* Worker: each site signs with its own derived secret and can reach only its own
+  storage prefix. Sites can be re-keyed or disabled one at a time. Objects are
+  write-once, uploads must carry a SHA-256, and the health check verifies the
+  bucket binding. The request-signing format is unchanged, but upgrading needs
+  operator action: see Upgrade Notice.
+* Development: CI checks on pull requests, and the release workflow builds and
+  verifies the zip and includes a translation template.
+
+= 1.1.0 =
+* Adopted the shared BLT family layer: the BLT brand in the admin menu and update
+  screens, a once-a-day update check, the shared settings store, and the BLT
+  admin design system.
+
+= 1.0.1 =
+* Version bump only. No functional changes from 1.0.0.
 
 = 1.0.0 =
 * Initial release: folders, files, version history, private R2 delivery via an
   HMAC-gated Cloudflare Worker, shortcode front-end, Board Member role, and a
   WP File Download migration command.
+
+== Upgrade Notice ==
+
+= 1.2.0 =
+Do not deploy the new Worker as committed: it refuses the master secret that 1.1
+sites use (HTTP 401). First deploy with REQUIRE_SITE_KEYS="false", give each site
+its own secret, then set "true". See "Upgrading from 1.1":
+https://github.com/S-FX-com/BLT-Documents#upgrading-from-11

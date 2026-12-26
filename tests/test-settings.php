@@ -95,4 +95,60 @@ class Test_BLT_Documents_Settings extends TestCase {
 
 		$this->assertTrue( BLT_Documents_Settings::is_configured() );
 	}
+
+	/**
+	 * The keys added in 1.2 have the documented defaults.
+	 */
+	public function test_new_defaults() {
+		$this->assertSame( 'doc', BLT_Documents_Settings::get( 'link_base' ) );
+		$this->assertFalse( BLT_Documents_Settings::get( 'pdf_inline' ) );
+		$this->assertSame( 'restricted', BLT_Documents_Settings::get( 'history_access_default' ) );
+	}
+
+	/**
+	 * link_base is slugified; unusable values keep the previous base.
+	 */
+	public function test_link_base() {
+		BLT_Documents_Settings::save( array( 'link_base' => 'Board Files' ) );
+		$this->assertSame( 'board-files', BLT_Documents_Settings::get( 'link_base' ) );
+
+		$rejected = array( '', ' ', '/', 'wp-admin', 'wp-json', 'wp-content', 'wp-includes', 'WP-Login', 'feed', 'page', 'comments', 'embed', '2024', 'документы', array( 'x' ) );
+
+		foreach ( $rejected as $value ) {
+			BLT_Documents_Settings::save( array( 'link_base' => $value ) );
+			$this->assertSame( 'board-files', BLT_Documents_Settings::get( 'link_base' ) );
+		}
+	}
+
+	/**
+	 * Fields missing from the input keep their value; checkboxes turn off.
+	 */
+	public function test_missing_keys() {
+		BLT_Documents_Settings::save(
+			array(
+				'worker_url'             => 'https://docs.example.com',
+				'max_upload_mb'          => 20,
+				'link_base'              => 'files',
+				'pdf_inline'             => '1',
+				'history_access_default' => 'viewers',
+			)
+		);
+		$this->assertTrue( BLT_Documents_Settings::get( 'pdf_inline' ) );
+
+		BLT_Documents_Settings::save( array() );
+
+		$this->assertSame( 'https://docs.example.com', BLT_Documents_Settings::get( 'worker_url' ) );
+		$this->assertSame( 20, BLT_Documents_Settings::get( 'max_upload_mb' ) );
+		$this->assertSame( 'files', BLT_Documents_Settings::get( 'link_base' ) );
+		$this->assertSame( 'viewers', BLT_Documents_Settings::get( 'history_access_default' ) );
+		$this->assertFalse( BLT_Documents_Settings::get( 'pdf_inline' ) );
+	}
+
+	/**
+	 * An unknown history mode is ignored.
+	 */
+	public function test_history_default_rejects_unknown() {
+		BLT_Documents_Settings::save( array( 'history_access_default' => 'everyone' ) );
+		$this->assertSame( 'restricted', BLT_Documents_Settings::get( 'history_access_default' ) );
+	}
 }

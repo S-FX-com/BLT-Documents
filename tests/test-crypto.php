@@ -30,7 +30,7 @@ class Test_BLT_Documents_Crypto extends TestCase {
 		$envelope = BLT_Documents_Crypto::encrypt( 'plaintext-value' );
 
 		$this->assertNotSame( 'plaintext-value', $envelope );
-		$this->assertRegExp( '/^(bd1:|bd2:|b64:)/', $envelope );
+		$this->assertMatchesRegularExpression( '/^(bd1:|bd2:|b64:)/', $envelope );
 	}
 
 	/**

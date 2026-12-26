@@ -1,80 +1,162 @@
 /**
- * BLT Documents — front-end table styles.
+ * BLT Documents — front-end styles.
  *
- * Self-contained and framework-agnostic: no ACSS / automatic.css utilities or
- * theme variables are assumed, so the table renders consistently under any
- * theme or page builder. All rules are scoped under .blt-doc-*.
+ * Self-contained: no theme framework or utility classes. Font and text colour
+ * come from the theme; tints are translucent grey, so light and dark
+ * backgrounds both work. To restyle, set the custom properties on
+ * .blt-doc-wrap (the defaults have zero specificity, so any theme rule wins).
  */
 
+:where(.blt-doc-wrap) {
+	--blt-doc-border: rgba(127, 127, 127, 0.35);
+	/* Form fields need 3:1 against the page; the decorative border does not. */
+	--blt-doc-input-border: currentColor;
+	--blt-doc-tint: rgba(127, 127, 127, 0.12);
+	--blt-doc-radius: 6px;
+	--blt-doc-gap: 1rem;
+	--blt-doc-muted-opacity: 0.78;
+	--blt-doc-button-bg: transparent;
+	--blt-doc-button-text: inherit;
+	--blt-doc-button-border: currentColor;
+	--blt-doc-button-hover-bg: rgba(127, 127, 127, 0.18);
+}
+
 .blt-doc-wrap {
+	box-sizing: border-box;
 	width: 100%;
-	overflow-x: auto;
+	line-height: 1.45;
+	overflow-wrap: break-word;
 }
 
-.blt-doc-table {
-	width: 100%;
-	border-collapse: collapse;
+/* Unbroken filename-style titles must not widen tables, grids or cards. */
+.blt-doc-title,
+.blt-doc-desc,
+.blt-doc-folder-name {
+	overflow-wrap: anywhere;
+}
+
+.blt-doc-wrap *,
+.blt-doc-wrap *::before,
+.blt-doc-wrap *::after {
+	box-sizing: border-box;
+}
+
+.blt-doc-wrap--inline {
+	width: auto;
+}
+
+.blt-doc-wrap [hidden] {
+	display: none !important;
+}
+
+.blt-doc-wrap ul[role="list"] {
+	list-style: none;
 	margin: 0;
-	font-size: 1rem;
-	line-height: 1.4;
+	padding: 0;
 }
 
-.blt-doc-table th,
-.blt-doc-table td {
-	text-align: left;
-	padding: 0.75em 1em;
-	vertical-align: middle;
-	border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+.blt-doc-wrap ul[role="list"] > li {
+	margin: 0;
 }
 
-.blt-doc-table thead th {
+.blt-doc-wrap ul[role="list"] > li::marker {
+	content: "";
+}
+
+.blt-doc-wrap a:focus-visible,
+.blt-doc-wrap summary:focus-visible,
+.blt-doc-wrap input:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
+.blt-doc-sr {
+	position: absolute !important;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.blt-doc-muted {
+	opacity: var(--blt-doc-muted-opacity);
+	font-size: 0.875em;
+}
+
+.blt-doc-title {
+	display: block;
 	font-weight: 600;
-	border-bottom-width: 2px;
-	white-space: nowrap;
 }
 
-.blt-doc-col-download,
-.blt-doc-download {
-	text-align: right;
-	white-space: nowrap;
+.blt-doc-desc {
+	display: block;
+	margin-top: 0.15em;
+	font-size: 0.9em;
+	font-weight: 400;
+	opacity: var(--blt-doc-muted-opacity);
+}
+
+.blt-doc-sub {
+	display: block;
+}
+
+.blt-doc-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.2em 0.9em;
+	margin-top: 0.35em;
 }
 
 .blt-doc-badge {
 	display: inline-block;
-	padding: 0.15em 0.6em;
-	border-radius: 999px;
-	background: rgba(0, 0, 0, 0.06);
+	padding: 0 0.45em;
+	border: 1px solid var(--blt-doc-border);
+	border-radius: 4px;
 	font-size: 0.85em;
-	font-weight: 600;
-	letter-spacing: 0.02em;
-	white-space: nowrap;
+	font-weight: 700;
+	letter-spacing: 0.03em;
 }
 
-.blt-doc-btn {
+/* Buttons and lock notices. */
+.blt-doc-wrap .blt-doc-btn,
+.blt-doc-wrap .blt-doc-locked {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.4em;
-	padding: 0.45em 0.9em;
-	border-radius: 6px;
-	background: #1f2937;
-	color: #fff;
-	text-decoration: none;
-	font-weight: 600;
+	justify-content: center;
+	gap: 0.45em;
+	max-width: 100%;
+	min-height: 2.5em;
+	padding: 0.4em 0.9em;
+	border: 1px solid var(--blt-doc-button-border);
+	border-radius: var(--blt-doc-radius);
 	font-size: 0.9em;
-	line-height: 1;
-	transition: background-color 0.15s ease, opacity 0.15s ease;
-}
-
-.blt-doc-btn:hover,
-.blt-doc-btn:focus {
-	background: #111827;
-	color: #fff;
+	font-weight: 600;
+	line-height: 1.3;
+	text-align: center;
 	text-decoration: none;
 }
 
-.blt-doc-btn:focus-visible {
-	outline: 2px solid currentColor;
-	outline-offset: 2px;
+.blt-doc-wrap .blt-doc-btn {
+	background: var(--blt-doc-button-bg);
+	color: var(--blt-doc-button-text);
+	transition: background-color 0.15s ease;
+}
+
+.blt-doc-wrap .blt-doc-btn:hover {
+	background-image: linear-gradient(var(--blt-doc-button-hover-bg), var(--blt-doc-button-hover-bg));
+}
+
+.blt-doc-wrap .blt-doc-locked {
+	border-style: dashed;
+	border-color: var(--blt-doc-border);
+	color: inherit;
+}
+
+.blt-doc-wrap a.blt-doc-login {
+	text-decoration: underline;
 }
 
 .blt-doc-btn.is-downloading {
@@ -82,28 +164,90 @@
 	pointer-events: none;
 }
 
-.blt-doc-btn-icon {
-	font-size: 1.05em;
+.blt-doc-icon {
+	flex: none;
+	width: 1.1em;
+	height: 1.1em;
 }
 
-.blt-doc-empty {
-	margin: 1em 0;
-	font-style: italic;
-	opacity: 0.8;
+/* Table. */
+.blt-doc-frame {
+	container-type: inline-size;
+	overflow-x: auto;
 }
 
-/* Stack to cards on narrow screens. */
-@media screen and (max-width: 600px) {
-	.blt-doc-table,
-	.blt-doc-table thead,
+/*
+ * Containment makes the frame count as zero width, so a parent that sizes to
+ * its content (flex row, float, inline-block, table cell) would collapse the
+ * view. This invisible text, outside the frame, restores a preferred width,
+ * wider than the stacking breakpoint, that still wraps where space is tight.
+ */
+.blt-doc-view-table::before {
+	content: "MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM";
+	display: block;
+	height: 0;
+	overflow: hidden;
+	visibility: hidden;
+	font: 16px/1 monospace;
+	letter-spacing: normal;
+	word-spacing: normal;
+	white-space: normal;
+}
+
+.blt-doc-wrap .blt-doc-table {
+	width: 100%;
+	margin: 0;
+	border: 0;
+	border-collapse: collapse;
+	font-size: inherit;
+}
+
+.blt-doc-wrap .blt-doc-table th,
+.blt-doc-wrap .blt-doc-table td {
+	padding: 0.7em 0.6em;
+	border: 0;
+	border-bottom: 1px solid var(--blt-doc-border);
+	text-align: left;
+	vertical-align: top;
+}
+
+.blt-doc-wrap .blt-doc-table thead th {
+	border-bottom-width: 2px;
+	font-size: 0.875em;
+	font-weight: 700;
+}
+
+.blt-doc-wrap .blt-doc-table td {
+	font-size: 0.9em;
+}
+
+.blt-doc-table .blt-doc-col-name {
+	width: 100%;
+	min-width: 9em;
+	font-weight: 400;
+}
+
+.blt-doc-table td.blt-doc-col-action {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.blt-doc-col-action .blt-doc-btn {
+	gap: 0.35em;
+	padding-inline: 0.65em;
+}
+
+@container (max-width: 600px) {
+	.blt-doc-wrap .blt-doc-table,
 	.blt-doc-table tbody,
 	.blt-doc-table tr,
-	.blt-doc-table th,
-	.blt-doc-table td {
+	.blt-doc-wrap .blt-doc-table tbody th {
 		display: block;
+		width: 100%;
 	}
 
 	.blt-doc-table thead {
+		display: block;
 		position: absolute;
 		width: 1px;
 		height: 1px;
@@ -112,32 +256,196 @@
 		clip-path: inset(50%);
 	}
 
-	.blt-doc-row {
-		margin: 0 0 1em;
-		border: 1px solid rgba(0, 0, 0, 0.12);
-		border-radius: 8px;
+	.blt-doc-wrap .blt-doc-table .blt-doc-row {
+		margin: 0 0 var(--blt-doc-gap);
 		padding: 0.25em 0;
+		border: 1px solid var(--blt-doc-border);
+		border-radius: var(--blt-doc-radius);
 	}
 
-	.blt-doc-cell {
+	.blt-doc-wrap .blt-doc-table .blt-doc-col-name {
+		min-width: 0;
+		border: 0;
+		padding: 0.6em 0.75em;
+	}
+
+	.blt-doc-wrap .blt-doc-table td {
 		display: flex;
+		align-items: baseline;
 		justify-content: space-between;
-		align-items: center;
 		gap: 1em;
-		border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+		padding: 0.25em 0.75em;
+		border: 0;
+		text-align: right;
+		white-space: normal;
 	}
 
-	.blt-doc-row .blt-doc-cell:last-child {
-		border-bottom: 0;
-	}
-
-	.blt-doc-cell::before {
+	.blt-doc-table td::before {
 		content: attr(data-label);
 		font-weight: 600;
-		opacity: 0.7;
+		text-align: left;
 	}
 
-	.blt-doc-download {
-		text-align: right;
+	.blt-doc-wrap .blt-doc-table td.blt-doc-cell--empty,
+	.blt-doc-wrap .blt-doc-table td.blt-doc-col-action::before {
+		display: none;
+	}
+
+	.blt-doc-wrap .blt-doc-table td.blt-doc-col-action {
+		display: block;
+		padding-block: 0.5em;
+	}
+
+	.blt-doc-col-action .blt-doc-btn,
+	.blt-doc-col-action .blt-doc-locked {
+		width: 100%;
+	}
+}
+
+/* List, tree and single row. */
+.blt-doc-item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.6em var(--blt-doc-gap);
+}
+
+.blt-doc-info {
+	flex: 1 1 14em;
+	min-width: 0;
+}
+
+.blt-doc-action {
+	flex: none;
+	max-width: 100%;
+}
+
+.blt-doc-list > .blt-doc-item {
+	padding: 0.85em 0;
+	border-bottom: 1px solid var(--blt-doc-border);
+}
+
+/* Cards and single card. */
+.blt-doc-wrap ul.blt-doc-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+	gap: var(--blt-doc-gap);
+}
+
+.blt-doc-cards > .blt-doc-item,
+.blt-doc-single--card > .blt-doc-item {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: stretch;
+	min-width: 0;
+	padding: var(--blt-doc-gap);
+	border: 1px solid var(--blt-doc-border);
+	border-radius: var(--blt-doc-radius);
+}
+
+.blt-doc-cards .blt-doc-info,
+.blt-doc-single--card .blt-doc-info {
+	flex: 1 0 auto;
+}
+
+.blt-doc-cards .blt-doc-history,
+.blt-doc-single--card .blt-doc-history {
+	flex-basis: auto;
+}
+
+.blt-doc-cards .blt-doc-action > *,
+.blt-doc-single--card .blt-doc-action > * {
+	width: 100%;
+}
+
+.blt-doc-single {
+	margin: 0 0 var(--blt-doc-gap);
+}
+
+.blt-doc-single--row > .blt-doc-item {
+	padding: 0.85em 0;
+	border-block: 1px solid var(--blt-doc-border);
+}
+
+/* Previous versions. */
+.blt-doc-history {
+	flex-basis: 100%;
+	margin: 0.4em 0 0;
+	font-size: 0.875em;
+	font-weight: 400;
+}
+
+.blt-doc-history summary {
+	cursor: pointer;
+}
+
+.blt-doc-history li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.2em 0.9em;
+	padding: 0.35em 0 0.35em 1.1em;
+}
+
+/* Tree. */
+.blt-doc-folder > details > summary {
+	padding: 0.6em 0.5em;
+	border-radius: var(--blt-doc-radius);
+	background: var(--blt-doc-tint);
+	cursor: pointer;
+}
+
+.blt-doc-folder {
+	padding-top: 0.4em;
+}
+
+.blt-doc-folder-name {
+	font-weight: 700;
+}
+
+.blt-doc-count {
+	margin-left: 0.5em;
+}
+
+.blt-doc-folder-body {
+	margin-left: 0.5em;
+	padding-left: 0.75em;
+	border-left: 1px solid var(--blt-doc-border);
+}
+
+/* Search. */
+.blt-doc-search {
+	margin-bottom: var(--blt-doc-gap);
+}
+
+.blt-doc-search label {
+	display: block;
+	margin-bottom: 0.25em;
+	font-weight: 600;
+}
+
+.blt-doc-wrap .blt-doc-search input {
+	width: 100%;
+	max-width: 24em;
+	padding: 0.5em 0.7em;
+	border: 1px solid var(--blt-doc-input-border);
+	border-radius: var(--blt-doc-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.blt-doc-search-status {
+	min-height: 1.45em;
+	margin: 0.25em 0 0;
+}
+
+.blt-doc-empty {
+	margin: 1em 0;
+	font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.blt-doc-wrap * {
+		transition: none !important;
 	}
 }

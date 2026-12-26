@@ -9,6 +9,7 @@
 
 # Tooling
 .phpunit.result.cache
+.phpcs-cache
 
 # OS / editor
 .DS_Store

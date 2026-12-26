@@ -1,6 +1,6 @@
 <?php
 /**
- * Admin controller: menu, pages, folder/file/version actions, settings.
+ * Admin controller: menu, assets, page routing and the connection test.
  *
  * @package Blt_Documents
  */
@@ -11,11 +11,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Wires the wp-admin experience for BLT Documents.
+ *
+ * Form submissions are handled by BLT_Documents_Admin_Actions.
  */
 class BLT_Documents_Admin {
 
 	const CAP       = BLT_Documents_Roles::CAP_MANAGE;
 	const MENU_SLUG = 'blt-documents';
+
+	const SETTINGS_SLUG = 'blt-documents-settings';
 
 	const NONCE_ACTION = 'blt_documents_admin';
 	const NONCE_FIELD  = 'blt_documents_nonce';
@@ -56,12 +60,11 @@ class BLT_Documents_Admin {
 	public function init() {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_head', array( $this, 'print_menu_icon_style' ) );
-		add_action( 'admin_init', array( $this, 'handle_settings_post' ) );
-		add_action( 'admin_init', array( $this, 'handle_action_post' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
-		add_action( 'admin_notices', array( $this, 'maybe_render_notices' ) );
 		add_action( 'wp_ajax_' . self::AJAX_ACTION . '_test', array( $this, 'ajax_test_connection' ) );
 		add_filter( 'plugin_action_links_' . BLT_DOCUMENTS_BASENAME, array( $this, 'plugin_action_links' ) );
+
+		BLT_Documents_Admin_Actions::init();
 	}
 
 	/**
@@ -94,7 +97,7 @@ class BLT_Documents_Admin {
 			__( 'Settings', 'blt-documents' ),
 			__( 'Settings', 'blt-documents' ),
 			self::CAP,
-			self::MENU_SLUG . '-settings',
+			self::SETTINGS_SLUG,
 			array( $this, 'render_settings_page' )
 		);
 	}
@@ -118,7 +121,7 @@ class BLT_Documents_Admin {
 	 * @return array<int,string>
 	 */
 	public function plugin_action_links( $links ) {
-		$url  = admin_url( 'admin.php?page=' . self::MENU_SLUG . '-settings' );
+		$url  = self::url( array( 'page' => self::SETTINGS_SLUG ) );
 		$link = '<a href="' . esc_url( $url ) . '">' . esc_html__( 'Settings', 'blt-documents' ) . '</a>';
 		array_unshift( $links, $link );
 
@@ -165,13 +168,62 @@ class BLT_Documents_Admin {
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( self::AJAX_ACTION ),
 				'i18n'    => array(
-					'copied'     => __( 'Copied!', 'blt-documents' ),
-					'copyErr'    => __( 'Press Ctrl/Cmd+C to copy', 'blt-documents' ),
-					'testing'    => __( 'Testing…', 'blt-documents' ),
-					'confirmDel' => __( 'Delete this document? Its version history is retained but it will no longer appear on the site.', 'blt-documents' ),
+					'copied'    => __( 'Copied!', 'blt-documents' ),
+					'copyErr'   => __( 'Your browser blocked copying. Select this text and copy it:', 'blt-documents' ),
+					'testing'   => __( 'Testing…', 'blt-documents' ),
+					'testErr'   => __( 'The test could not run. Reload this page and try again.', 'blt-documents' ),
+					'unsaved'   => __( 'Your other changes on this page are not saved yet and will be lost. Upload anyway?', 'blt-documents' ),
+					'uploading' => __( 'Uploading… please keep this page open.', 'blt-documents' ),
 				),
 			)
 		);
+	}
+
+	/**
+	 * URL of an admin screen of this plugin.
+	 *
+	 * @param array<string,mixed> $args Query args (page defaults to the documents screen).
+	 * @return string Unescaped URL.
+	 */
+	public static function url( array $args = array() ) {
+		$args = array_merge( array( 'page' => self::MENU_SLUG ), $args );
+
+		return add_query_arg( array_map( 'rawurlencode', $args ), admin_url( 'admin.php' ) );
+	}
+
+	/**
+	 * Whether the current screen belongs to this plugin.
+	 *
+	 * @return bool
+	 */
+	public function is_own_screen() {
+		$screen = get_current_screen();
+
+		return $screen && in_array( $screen->id, $this->page_hooks, true );
+	}
+
+	/**
+	 * Largest file that can be uploaded here: the plugin's own limit or the
+	 * server's, whichever is lower.
+	 *
+	 * @return int Bytes.
+	 */
+	public static function upload_limit() {
+		return min( absint( BLT_Documents_Settings::get( 'max_upload_mb', 50 ) ) * MB_IN_BYTES, wp_max_upload_size() );
+	}
+
+	/**
+	 * Whether the current user may see a document's version history here.
+	 *
+	 * The admin history lists every stored version and can switch the current
+	 * one, so it always needs the history capability, whatever the document's
+	 * own "previous versions" setting offers to visitors.
+	 *
+	 * @param object $file File row.
+	 * @return bool
+	 */
+	public static function can_see_history( $file ) {
+		return current_user_can( BLT_Documents_Roles::CAP_HISTORY ) && BLT_Documents_Access::user_can_view_history( $file );
 	}
 
 	/**
@@ -203,81 +255,199 @@ class BLT_Documents_Admin {
 	 * ------------------------------------------------------------------- */
 
 	/**
-	 * Render the Documents management page (folders + files + history).
+	 * Route the documents page to one of its screens.
 	 *
 	 * @return void
 	 */
 	public function render_documents_page() {
 		$this->guard();
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view routing.
-		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only view routing.
+		$action    = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		$view      = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : '';
+		$file_id   = isset( $_GET['file'] ) ? absint( wp_unslash( $_GET['file'] ) ) : 0;
+		$folder_id = isset( $_GET['folder'] ) ? absint( wp_unslash( $_GET['folder'] ) ) : null;
+		// phpcs:enable
 
-		if ( 'history' === $action ) {
-			$this->render_history_view();
+		require_once BLT_DOCUMENTS_DIR . 'admin/views/partials.php';
+
+		if ( 'edit-file' === $action || 'history' === $action ) {
+			$file = BLT_Documents_Files::get( $file_id );
+
+			if ( ! $file ) {
+				blt_documents_missing_screen( __( 'This document no longer exists', 'blt-documents' ) );
+			} elseif ( 'trashed' === $file->status ) {
+				blt_documents_missing_screen( __( 'This document is in the trash', 'blt-documents' ), __( 'Restore it to edit it or see its versions.', 'blt-documents' ), true );
+			} elseif ( 'history' === $action ) {
+				$this->render_history_view( $file );
+			} else {
+				$this->render_edit_file_view( $file );
+			}
+
 			return;
 		}
 
-		if ( 'edit-file' === $action ) {
-			$this->render_edit_file_view();
+		if ( $folder_id && ! BLT_Documents_Folders::get( $folder_id ) ) {
+			blt_documents_missing_screen( __( 'This folder no longer exists', 'blt-documents' ) );
 			return;
 		}
 
-		$folders = BLT_Documents_Folders::all();
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only folder selection.
-		$current_folder = isset( $_GET['folder'] ) ? absint( wp_unslash( $_GET['folder'] ) ) : ( $folders ? (int) $folders[0]->id : 0 );
-		$files          = $current_folder ? BLT_Documents_Files::get_by_folder( $current_folder ) : array();
-		$file_types     = BLT_Documents_Settings::file_types();
-		$configured     = BLT_Documents_Settings::is_configured();
+		if ( 'add-folder' === $action ) {
+			$this->render_folder_form( 0, (int) $folder_id );
+			return;
+		}
+
+		if ( 'edit-folder' === $action && $folder_id ) {
+			$this->render_folder_form( $folder_id, 0 );
+			return;
+		}
+
+		if ( 'add-file' === $action ) {
+			$this->render_add_file_view( (int) $folder_id );
+			return;
+		}
+
+		$this->render_browser( $folder_id, 'trash' === $view );
+	}
+
+	/**
+	 * Render the folder tree with the selected folder's documents, or the trash.
+	 *
+	 * @param int|null $folder_id Folder id, 0 for documents in no folder, null
+	 *                            to open the first folder.
+	 * @param bool     $trash     Whether to show the trash instead.
+	 * @return void
+	 */
+	private function render_browser( $folder_id, $trash ) {
+		$tree       = BLT_Documents_Folders::tree();
+		$counts     = BLT_Documents_Files::counts_by_folder();
+		$trashed    = BLT_Documents_Files::get_trashed();
+		$configured = BLT_Documents_Settings::is_configured();
+		$loose      = $this->loose_folder_ids( $counts );
+		$files      = array();
+
+		if ( null === $folder_id ) {
+			$folder_id = $tree ? (int) $tree[0]['folder']->id : 0;
+		}
+
+		if ( ! $trash ) {
+			foreach ( $folder_id ? array( $folder_id ) : $loose as $id ) {
+				$files = array_merge( $files, BLT_Documents_Files::get_by_folder( $id ) );
+			}
+		}
+
+		$folder      = $folder_id ? BLT_Documents_Folders::get( $folder_id ) : null;
+		$loose_count = array_sum( array_intersect_key( $counts, array_flip( $loose ) ) );
 
 		require BLT_DOCUMENTS_DIR . 'admin/views/documents.php';
 	}
 
 	/**
-	 * Render the version-history view for a single file.
+	 * Folder ids that count as "not in a folder": 0, plus any id a document
+	 * still points at although that folder is gone, so none is unreachable.
 	 *
+	 * @param array<int,int> $counts Result of Files::counts_by_folder().
+	 * @return array<int,int>
+	 */
+	private function loose_folder_ids( array $counts ) {
+		return array_merge( array( 0 ), array_keys( array_diff_key( $counts, BLT_Documents_Folders::map(), array( 0 => true ) ) ) );
+	}
+
+	/**
+	 * Render the form for a new or an existing folder.
+	 *
+	 * @param int $folder_id Folder to edit, or 0 for a new one.
+	 * @param int $parent_id Folder to create the new one in.
 	 * @return void
 	 */
-	private function render_history_view() {
-		if ( ! current_user_can( BLT_Documents_Roles::CAP_HISTORY ) ) {
-			wp_die( esc_html__( 'You do not have permission to view version history.', 'blt-documents' ) );
+	private function render_folder_form( $folder_id, $parent_id ) {
+		$folder = $folder_id ? BLT_Documents_Folders::get( $folder_id ) : null;
+		$values = wp_parse_args(
+			BLT_Documents_Admin_Actions::refused_form( $folder ? 'edit_folder' : 'add_folder' ),
+			array(
+				'folder_name'  => $folder ? $folder->name : '',
+				'parent_id'    => $folder ? (int) $folder->parent_id : $parent_id,
+				'access'       => $folder ? $folder->access : BLT_Documents_Access::INHERIT,
+				'access_roles' => $folder ? $folder->access_roles : '',
+			)
+		);
+
+		$exclude  = $folder ? BLT_Documents_Folders::descendant_ids( $folder_id ) : array();
+		$back_url = self::url( array( 'folder' => $folder ? $folder_id : $parent_id ) );
+
+		require BLT_DOCUMENTS_DIR . 'admin/views/folder-form.php';
+	}
+
+	/**
+	 * Render the "Add a document" form.
+	 *
+	 * @param int $folder_id Folder to add it to (0 = no folder).
+	 * @return void
+	 */
+	private function render_add_file_view( $folder_id ) {
+		$configured = BLT_Documents_Settings::is_configured();
+		$file_types = BLT_Documents_Settings::file_types();
+		$back_url   = self::url( array( 'folder' => $folder_id ) );
+		$values     = wp_parse_args(
+			BLT_Documents_Admin_Actions::refused_form( 'add_file' ),
+			array(
+				'title'        => '',
+				'description'  => '',
+				'file_type'    => '',
+				'folder_id'    => $folder_id,
+				'status'       => 'published',
+				'access'       => BLT_Documents_Access::INHERIT,
+				'access_roles' => '',
+				'notes'        => '',
+			)
+		);
+
+		require BLT_DOCUMENTS_DIR . 'admin/views/add-file.php';
+	}
+
+	/**
+	 * Render the version history of a document.
+	 *
+	 * @param object $file File row.
+	 * @return void
+	 */
+	private function render_history_view( $file ) {
+		if ( ! self::can_see_history( $file ) ) {
+			blt_documents_missing_screen(
+				__( 'You cannot see earlier versions of this document', 'blt-documents' ),
+				__( 'Ask a site administrator to give you permission to see version history.', 'blt-documents' )
+			);
+			return;
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view.
-		$file_id = isset( $_GET['file'] ) ? absint( wp_unslash( $_GET['file'] ) ) : 0;
-		$file    = BLT_Documents_Files::get( $file_id );
-
-		if ( ! $file ) {
-			wp_die( esc_html__( 'Document not found.', 'blt-documents' ) );
-		}
-
-		$versions       = BLT_Documents_Versions::list_for_file( $file_id );
-		$history_nonce  = wp_create_nonce( 'wp_rest' );
-		$back_url       = admin_url( 'admin.php?page=' . self::MENU_SLUG . '&folder=' . absint( $file->folder_id ) );
+		$versions      = BLT_Documents_Versions::list_for_file( $file->id );
+		$history_nonce = wp_create_nonce( 'wp_rest' );
+		$back_url      = self::url( array( 'folder' => (int) $file->folder_id ) );
 
 		require BLT_DOCUMENTS_DIR . 'admin/views/history.php';
 	}
 
 	/**
-	 * Render the edit-file view (metadata + replace).
+	 * Render the edit screen of a document (details, sharing, new version).
 	 *
+	 * @param object $file File row.
 	 * @return void
 	 */
-	private function render_edit_file_view() {
-		$this->guard();
+	private function render_edit_file_view( $file ) {
+		$values = wp_parse_args(
+			array_filter(
+				BLT_Documents_Admin_Actions::refused_form( 'edit_file' ),
+				function ( $value ) {
+					return null !== $value;
+				}
+			),
+			(array) $file
+		);
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view.
-		$file_id = isset( $_GET['file'] ) ? absint( wp_unslash( $_GET['file'] ) ) : 0;
-		$file    = BLT_Documents_Files::get( $file_id );
-
-		if ( ! $file ) {
-			wp_die( esc_html__( 'Document not found.', 'blt-documents' ) );
-		}
-
-		$folders    = BLT_Documents_Folders::all();
+		$configured = BLT_Documents_Settings::is_configured();
 		$file_types = BLT_Documents_Settings::file_types();
 		$current    = $file->current_version_id ? BLT_Documents_Versions::get( $file->current_version_id ) : null;
-		$back_url   = admin_url( 'admin.php?page=' . self::MENU_SLUG . '&folder=' . absint( $file->folder_id ) );
+		$back_url   = self::url( array( 'folder' => (int) $file->folder_id ) );
 
 		require BLT_DOCUMENTS_DIR . 'admin/views/edit-file.php';
 	}
@@ -295,6 +465,10 @@ class BLT_Documents_Admin {
 		$strong     = BLT_Documents_Crypto::is_strong();
 		$configured = BLT_Documents_Settings::is_configured();
 
+		require_once BLT_DOCUMENTS_DIR . 'admin/views/partials.php';
+
+		$base_conflict = self::base_conflict_message( BLT_Documents_Links::base() );
+
 		// Manual update check. The automatic check runs once a day at midnight
 		// site time (BLT_Family_Updates); this link bypasses that floor. The
 		// checker instance is the global the main plugin file builds it into —
@@ -309,260 +483,48 @@ class BLT_Documents_Admin {
 		require BLT_DOCUMENTS_DIR . 'admin/views/settings.php';
 	}
 
-	/* ---------------------------------------------------------------------
-	 * POST handlers (PRG)
-	 * ------------------------------------------------------------------- */
-
 	/**
-	 * Handle the settings form submission.
+	 * What the share-link word collides with on this site, in words.
 	 *
-	 * @return void
-	 */
-	public function handle_settings_post() {
-		if ( ! isset( $_POST['blt_settings_submit'] ) ) {
-			return;
-		}
-
-		if ( ! current_user_can( self::CAP ) ) {
-			wp_die( esc_html__( 'Permission denied.', 'blt-documents' ) );
-		}
-
-		check_admin_referer( 'blt_save_settings', 'blt_settings_nonce' );
-
-		$raw = isset( $_POST['blt_settings'] ) && is_array( $_POST['blt_settings'] )
-			? wp_unslash( $_POST['blt_settings'] ) // phpcs:ignore WordPress.Security.ValidationSanitization.InputNotSanitized -- Sanitized per-field in Settings::save().
-			: array();
-
-		BLT_Documents_Settings::save( $raw );
-		BLT_Documents_Settings::ensure_site_id();
-
-		$this->redirect_with_notice( self::MENU_SLUG . '-settings', 'settings_saved' );
-	}
-
-	/**
-	 * Dispatch folder/file action submissions.
+	 * Share links win over pages, so a page under the same word loses its
+	 * subpages. The core check is used where it exists; otherwise this looks
+	 * for a page of that name itself.
 	 *
-	 * @return void
+	 * @param string $base Share-link base.
+	 * @return string '' when nothing collides.
 	 */
-	public function handle_action_post() {
-		if ( ! isset( $_POST['blt_documents_action'] ) ) {
-			return;
+	private static function base_conflict_message( $base ) {
+		if ( method_exists( 'BLT_Documents_Links', 'base_conflict' ) ) {
+			$conflict = BLT_Documents_Links::base_conflict( $base );
+
+			if ( is_wp_error( $conflict ) ) {
+				return $conflict->get_error_message();
+			}
+
+			if ( is_array( $conflict ) ) {
+				$conflict = isset( $conflict['message'] ) ? $conflict['message'] : ! empty( $conflict );
+			}
+
+			if ( is_string( $conflict ) ) {
+				return $conflict;
+			}
+
+			return $conflict
+				? __( 'Something else on your site already uses this word in its address. It, or the pages underneath it, may not open until you change one of the two.', 'blt-documents' )
+				: '';
 		}
 
-		if ( ! current_user_can( self::CAP ) ) {
-			wp_die( esc_html__( 'Permission denied.', 'blt-documents' ) );
+		$page = '' !== (string) get_option( 'permalink_structure' ) ? get_page_by_path( $base ) : null;
+
+		if ( ! $page ) {
+			return '';
 		}
 
-		check_admin_referer( self::NONCE_ACTION, self::NONCE_FIELD );
-
-		$action = sanitize_key( wp_unslash( $_POST['blt_documents_action'] ) );
-
-		switch ( $action ) {
-			case 'add_folder':
-				$this->do_add_folder();
-				break;
-			case 'rename_folder':
-				$this->do_rename_folder();
-				break;
-			case 'delete_folder':
-				$this->do_delete_folder();
-				break;
-			case 'add_file':
-				$this->do_add_file();
-				break;
-			case 'replace_file':
-				$this->do_replace_file();
-				break;
-			case 'edit_file':
-				$this->do_edit_file();
-				break;
-			case 'trash_file':
-				$this->do_trash_file();
-				break;
-			default:
-				$this->redirect_with_notice( self::MENU_SLUG, 'unknown_action' );
-		}
-	}
-
-	/**
-	 * Create a folder.
-	 *
-	 * @return void
-	 */
-	private function do_add_folder() {
-		$name   = isset( $_POST['folder_name'] ) ? sanitize_text_field( wp_unslash( $_POST['folder_name'] ) ) : '';
-		$parent = isset( $_POST['parent_id'] ) ? absint( wp_unslash( $_POST['parent_id'] ) ) : 0;
-
-		$id = BLT_Documents_Folders::create( $name, $parent );
-
-		$this->redirect_with_notice( self::MENU_SLUG, $id ? 'folder_added' : 'folder_error', $id ? array( 'folder' => $id ) : array() );
-	}
-
-	/**
-	 * Rename a folder.
-	 *
-	 * @return void
-	 */
-	private function do_rename_folder() {
-		$id   = isset( $_POST['folder_id'] ) ? absint( wp_unslash( $_POST['folder_id'] ) ) : 0;
-		$name = isset( $_POST['folder_name'] ) ? sanitize_text_field( wp_unslash( $_POST['folder_name'] ) ) : '';
-
-		BLT_Documents_Folders::update( $id, array( 'name' => $name ) );
-
-		$this->redirect_with_notice( self::MENU_SLUG, 'folder_renamed', array( 'folder' => $id ) );
-	}
-
-	/**
-	 * Delete a folder (only when it holds no non-trashed files).
-	 *
-	 * @return void
-	 */
-	private function do_delete_folder() {
-		$id = isset( $_POST['folder_id'] ) ? absint( wp_unslash( $_POST['folder_id'] ) ) : 0;
-
-		if ( BLT_Documents_Files::get_by_folder( $id ) ) {
-			$this->redirect_with_notice( self::MENU_SLUG, 'folder_not_empty', array( 'folder' => $id ) );
-			return;
-		}
-
-		BLT_Documents_Folders::delete( $id );
-
-		$this->redirect_with_notice( self::MENU_SLUG, 'folder_deleted' );
-	}
-
-	/**
-	 * Create a file and store its first version.
-	 *
-	 * @return void
-	 */
-	private function do_add_file() {
-		$folder_id = isset( $_POST['folder_id'] ) ? absint( wp_unslash( $_POST['folder_id'] ) ) : 0;
-		$title     = isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
-		$file_type = isset( $_POST['file_type'] ) ? sanitize_text_field( wp_unslash( $_POST['file_type'] ) ) : '';
-		$status    = ( isset( $_POST['status'] ) && 'draft' === $_POST['status'] ) ? 'draft' : 'published';
-		$notes     = isset( $_POST['notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['notes'] ) ) : '';
-
-		if ( '' === trim( $title ) ) {
-			$this->redirect_with_notice( self::MENU_SLUG, 'file_title_required', array( 'folder' => $folder_id ) );
-			return;
-		}
-
-		$upload = $this->uploaded_document();
-
-		if ( is_wp_error( $upload ) ) {
-			$this->redirect_with_notice( self::MENU_SLUG, 'upload_error', array( 'folder' => $folder_id, 'msg' => $upload->get_error_message() ) );
-			return;
-		}
-
-		$file_id = BLT_Documents_Files::create(
-			array(
-				'folder_id' => $folder_id,
-				'title'     => $title,
-				'file_type' => $file_type,
-				'status'    => $status,
-			)
+		return sprintf(
+			/* translators: %s: page title. */
+			__( 'Your page “%s” uses this word. Pages underneath it cannot be opened until you change one of the two.', 'blt-documents' ),
+			get_the_title( $page )
 		);
-
-		if ( ! $file_id ) {
-			$this->redirect_with_notice( self::MENU_SLUG, 'file_error', array( 'folder' => $folder_id ) );
-			return;
-		}
-
-		$result = BLT_Documents_Uploader::store_version( $file_id, $upload, $notes );
-
-		if ( is_wp_error( $result ) ) {
-			// Roll back the empty file record so we don't leave a version-less row.
-			BLT_Documents_Files::delete( $file_id );
-			$this->redirect_with_notice( self::MENU_SLUG, 'upload_error', array( 'folder' => $folder_id, 'msg' => $result->get_error_message() ) );
-			return;
-		}
-
-		$this->redirect_with_notice( self::MENU_SLUG, 'file_added', array( 'folder' => $folder_id ) );
-	}
-
-	/**
-	 * Store a new version of an existing file.
-	 *
-	 * @return void
-	 */
-	private function do_replace_file() {
-		$file_id = isset( $_POST['file_id'] ) ? absint( wp_unslash( $_POST['file_id'] ) ) : 0;
-		$notes   = isset( $_POST['notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['notes'] ) ) : '';
-		$file    = BLT_Documents_Files::get( $file_id );
-		$folder  = $file ? absint( $file->folder_id ) : 0;
-
-		$upload = $this->uploaded_document();
-
-		if ( is_wp_error( $upload ) ) {
-			$this->redirect_with_notice( self::MENU_SLUG, 'upload_error', array( 'folder' => $folder, 'msg' => $upload->get_error_message() ) );
-			return;
-		}
-
-		$result = BLT_Documents_Uploader::store_version( $file_id, $upload, $notes );
-
-		if ( is_wp_error( $result ) ) {
-			$this->redirect_with_notice( self::MENU_SLUG, 'upload_error', array( 'folder' => $folder, 'msg' => $result->get_error_message() ) );
-			return;
-		}
-
-		$this->redirect_with_notice( self::MENU_SLUG, 'file_replaced', array( 'folder' => $folder ) );
-	}
-
-	/**
-	 * Update a file's editable metadata.
-	 *
-	 * @return void
-	 */
-	private function do_edit_file() {
-		$file_id = isset( $_POST['file_id'] ) ? absint( wp_unslash( $_POST['file_id'] ) ) : 0;
-
-		$fields = array(
-			'title'     => isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '',
-			'file_type' => isset( $_POST['file_type'] ) ? sanitize_text_field( wp_unslash( $_POST['file_type'] ) ) : '',
-			'folder_id' => isset( $_POST['folder_id'] ) ? absint( wp_unslash( $_POST['folder_id'] ) ) : 0,
-			'status'    => ( isset( $_POST['status'] ) && 'draft' === $_POST['status'] ) ? 'draft' : 'published',
-		);
-
-		BLT_Documents_Files::update( $file_id, $fields );
-
-		$this->redirect_with_notice( self::MENU_SLUG, 'file_updated', array( 'folder' => $fields['folder_id'] ) );
-	}
-
-	/**
-	 * Soft-delete (trash) a file.
-	 *
-	 * @return void
-	 */
-	private function do_trash_file() {
-		$file_id = isset( $_POST['file_id'] ) ? absint( wp_unslash( $_POST['file_id'] ) ) : 0;
-		$file    = BLT_Documents_Files::get( $file_id );
-		$folder  = $file ? absint( $file->folder_id ) : 0;
-
-		BLT_Documents_Files::trash( $file_id );
-
-		$this->redirect_with_notice( self::MENU_SLUG, 'file_trashed', array( 'folder' => $folder ) );
-	}
-
-	/**
-	 * Normalize the uploaded document from $_FILES.
-	 *
-	 * @return array<string,mixed>|WP_Error
-	 */
-	private function uploaded_document() {
-		// Nonce already verified in handle_action_post().
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		if ( empty( $_FILES['document'] ) || ! isset( $_FILES['document']['name'] ) ) {
-			return new WP_Error( 'blt_documents_no_file', __( 'Please choose a file to upload.', 'blt-documents' ) );
-		}
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidationSanitization.InputNotSanitized -- Raw $_FILES entry; validated in the uploader.
-		$document = array_map( 'wp_unslash', $_FILES['document'] );
-
-		if ( '' === $document['name'] ) {
-			return new WP_Error( 'blt_documents_no_file', __( 'Please choose a file to upload.', 'blt-documents' ) );
-		}
-
-		return $document;
 	}
 
 	/* ---------------------------------------------------------------------
@@ -577,87 +539,32 @@ class BLT_Documents_Admin {
 	public function ajax_test_connection() {
 		$this->verify_ajax();
 
-		$result = BLT_Documents_Worker_Client::health();
-
-		if ( ! empty( $result['ok'] ) ) {
-			wp_send_json_success( array( 'message' => $result['message'] ) );
-		}
-
-		wp_send_json_error( array( 'message' => $result['message'] ) );
-	}
-
-	/* ---------------------------------------------------------------------
-	 * Notices
-	 * ------------------------------------------------------------------- */
-
-	/**
-	 * PRG redirect with a notice code.
-	 *
-	 * @param string               $page   Admin page slug.
-	 * @param string               $notice Notice code.
-	 * @param array<string,mixed>  $extra  Extra query args.
-	 * @return void
-	 */
-	private function redirect_with_notice( $page, $notice, array $extra = array() ) {
-		$args = array_merge(
-			array(
-				'page'       => $page,
-				'blt_notice' => $notice,
-			),
-			$extra
+		$result  = BLT_Documents_Worker_Client::health();
+		$ok      = is_array( $result ) && ! empty( $result['ok'] );
+		$payload = array(
+			'message' => is_array( $result ) && isset( $result['message'] ) && is_string( $result['message'] ) ? $result['message'] : '',
+			'detail'  => '',
 		);
 
-		wp_safe_redirect( add_query_arg( array_map( 'rawurlencode', $args ), admin_url( 'admin.php' ) ) );
-		exit;
-	}
-
-	/**
-	 * Render a queued admin notice.
-	 *
-	 * @return void
-	 */
-	public function maybe_render_notices() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only notice routing.
-		if ( empty( $_GET['blt_notice'] ) || empty( $_GET['page'] ) || 0 !== strpos( sanitize_key( wp_unslash( $_GET['page'] ) ), self::MENU_SLUG ) ) {
-			return;
+		if ( '' === $payload['message'] ) {
+			$payload['message'] = $ok ? __( 'Connection OK.', 'blt-documents' ) : __( 'The connection test failed.', 'blt-documents' );
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$notice = sanitize_key( wp_unslash( $_GET['blt_notice'] ) );
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$detail = isset( $_GET['msg'] ) ? sanitize_text_field( wp_unslash( $_GET['msg'] ) ) : '';
-
-		$map = array(
-			'settings_saved'      => array( 'success', __( 'Settings saved.', 'blt-documents' ) ),
-			'folder_added'        => array( 'success', __( 'Folder created.', 'blt-documents' ) ),
-			'folder_renamed'      => array( 'success', __( 'Folder renamed.', 'blt-documents' ) ),
-			'folder_deleted'      => array( 'success', __( 'Folder deleted.', 'blt-documents' ) ),
-			'folder_not_empty'    => array( 'error', __( 'That folder still contains documents. Move or delete them first.', 'blt-documents' ) ),
-			'folder_error'        => array( 'error', __( 'Could not create the folder.', 'blt-documents' ) ),
-			'file_added'          => array( 'success', __( 'Document added.', 'blt-documents' ) ),
-			'file_replaced'       => array( 'success', __( 'A new version was uploaded and is now the current version.', 'blt-documents' ) ),
-			'file_updated'        => array( 'success', __( 'Document updated.', 'blt-documents' ) ),
-			'file_trashed'        => array( 'success', __( 'Document removed from the site. Its version history is retained.', 'blt-documents' ) ),
-			'file_title_required' => array( 'error', __( 'A document title is required.', 'blt-documents' ) ),
-			'file_error'          => array( 'error', __( 'Could not save the document.', 'blt-documents' ) ),
-			'upload_error'        => array( 'error', __( 'Upload failed.', 'blt-documents' ) ),
-			'unknown_action'      => array( 'error', __( 'Unknown action.', 'blt-documents' ) ),
-		);
-
-		if ( ! isset( $map[ $notice ] ) ) {
-			return;
+		// A Worker that issues per-site secrets also says which kind matched.
+		if ( $ok && isset( $result['auth'] ) && is_string( $result['auth'] ) ) {
+			$payload['detail'] = 'site' === $result['auth']
+				? __( 'This site is using its own secret.', 'blt-documents' )
+				: __( 'This site is using the Worker’s master secret. That is only right when the Worker serves this one site.', 'blt-documents' );
 		}
 
-		list( $type, $message ) = $map[ $notice ];
-
-		if ( '' !== $detail && 'upload_error' === $notice ) {
-			$message .= ' ' . $detail;
+		if ( $ok ) {
+			wp_send_json_success( $payload );
 		}
 
-		printf(
-			'<div class="notice notice-%1$s is-dismissible"><p>%2$s</p></div>',
-			esc_attr( $type ),
-			esc_html( $message )
-		);
+		if ( BLT_Documents_Settings::is_configured() ) {
+			$payload['detail'] = __( 'Check the Worker URL, and that the Worker Secret is the one issued for this site’s Site ID. Remember to save before testing.', 'blt-documents' );
+		}
+
+		wp_send_json_error( $payload );
 	}
 }

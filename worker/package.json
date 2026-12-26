@@ -1,6 +1,6 @@
 {
   "name": "blt-documents-worker",
-  "version": "2026.07.01.0001",
+  "version": "2026.12.24.0001",
   "description": "Cloudflare Worker that gates a private R2 bucket for the BLT Documents WordPress plugin (HMAC-signed, short-TTL access).",
   "private": true,
   "author": "S-FX.com",
@@ -12,7 +12,8 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "tail": "wrangler tail"
+    "tail": "wrangler tail",
+    "site-secret": "node scripts/site-secret.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260101.0",
