@@ -39,6 +39,7 @@ REQUIRE_SITE_KEYS = "true"
 # Raise a site's number, mint its new secret with
 #   npm run site-secret -- <site-id> <epoch>
 # and paste it into that site. Epoch 0 disables the site. Unlisted sites are at 1.
+# Keep entries once added: removing or lowering one revives a retired secret.
 # SITE_KEY_EPOCHS = "acme123:2, formerclient:0"
 # Optional freshness window (seconds); must match the plugin's MAX_SKEW (300).
 # MAX_SKEW = "300"

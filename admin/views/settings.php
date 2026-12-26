@@ -156,15 +156,17 @@ $blt_documents_pretty  = '' !== (string) get_option( 'permalink_structure' );
 					<div>
 						<input type="number" id="blt-max-upload" min="1" max="500" name="blt_settings[max_upload_mb]" value="<?php echo esc_attr( absint( $settings['max_upload_mb'] ) ); ?>" class="small-text" aria-describedby="blt-max-upload-desc" />
 						<div id="blt-max-upload-desc">
-							<p class="blt-field-desc">
-								<?php
-								printf(
-									/* translators: %s: size, e.g. "64 MB". */
-									esc_html__( 'Your web server currently accepts files up to %s; ask your host if you need more.', 'blt-documents' ),
-									esc_html( size_format( wp_max_upload_size() ) )
-								);
-								?>
-							</p>
+							<?php if ( PHP_INT_MAX !== BLT_Documents_Admin::server_limit() ) : ?>
+								<p class="blt-field-desc">
+									<?php
+									printf(
+										/* translators: %s: size, e.g. "64 MB". */
+										esc_html__( 'Your web server currently accepts files up to %s; ask your host if you need more.', 'blt-documents' ),
+										esc_html( size_format( BLT_Documents_Admin::server_limit() ) )
+									);
+									?>
+								</p>
+							<?php endif; ?>
 							<p class="blt-field-desc"><?php esc_html_e( 'Cloudflare has its own limit, set by the plan of the Cloudflare account: 100 MB on Free and Pro, 200 MB on Business, 500 MB on Enterprise. A larger upload is refused with “HTTP 413”, whatever you enter here.', 'blt-documents' ); ?></p>
 						</div>
 					</div>

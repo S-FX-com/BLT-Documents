@@ -45,3 +45,18 @@ class Test_BLT_Documents_Links extends BLT_Documents_Test_Case {
 		}
 	}
 }
+
+/**
+ * Addresses one segment below a page that lives at the link base.
+ */
+class Test_BLT_Documents_Links_Page_Views extends \PHPUnit\Framework\TestCase {
+
+	public function test_a_pages_own_addresses_are_recognised() {
+		$this->assertSame( array( 'page' => '2' ), BLT_Documents_Links::page_view_vars( '2' ) );
+		$this->assertSame( array( 'feed' => 'atom' ), BLT_Documents_Links::page_view_vars( 'atom' ) );
+		$this->assertSame( array( 'embed' => 'true' ), BLT_Documents_Links::page_view_vars( 'embed' ) );
+		$this->assertSame( array( 'cpage' => '3' ), BLT_Documents_Links::page_view_vars( 'comment-page-3' ) );
+		$this->assertSame( array( 'tb' => '1' ), BLT_Documents_Links::page_view_vars( 'trackback' ) );
+		$this->assertSame( array(), BLT_Documents_Links::page_view_vars( 'bylaws' ) );
+	}
+}

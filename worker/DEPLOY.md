@@ -77,7 +77,8 @@ same documents.
 Plugin 1.1 had every site store the master `WORKER_SECRET`. The committed
 `wrangler.toml` sets `REQUIRE_SITE_KEYS = "true"`, which refuses the master, so
 deploying it unchanged would give every such site HTTP 401 on all downloads and
-uploads. Migrate without an outage:
+uploads. Steps 1 to 4 move every site over without an outage. Step 5 is
+required too, and has one.
 
 1. Collect the **Site ID** of each site (**BLT Documents → Settings**).
 2. Set `REQUIRE_SITE_KEYS = "false"` and `npm run deploy`. The Worker now
@@ -86,6 +87,13 @@ uploads. Migrate without an outage:
    save it and click **Test Connection**.
 4. Once every site holds its own secret, set `REQUIRE_SITE_KEYS = "true"` and
    deploy again. Click **Test Connection** on each site to confirm.
+5. **Rotate the master** (see *Secret rotation*) and give every site a secret
+   derived from the new one. Every 1.1 site stored the old master, and anyone
+   who still has it, from a backup or a staging clone for instance, can derive
+   any site's secret until it is changed.
+
+If a short maintenance window is acceptable, you can instead set the new master
+with `REQUIRE_SITE_KEYS = "true"` straight away and paste each new secret once.
 
 Existing objects are unaffected: keys written by 1.1 already start with the
 site's ID, so the prefix check passes for them.
@@ -130,8 +138,12 @@ moment the new one is set.
 **Blast radius: rotating the master invalidates every site secret at once.**
 Downloads and uploads fail on each site until its new secret is saved.
 
-1. Generate the new master and list every Site ID in advance.
-2. Mint all new site secrets before changing anything.
+1. Generate the new master. List every Site ID in advance, with its entry in
+   `SITE_KEY_EPOCHS` if it has one.
+2. Mint all new site secrets before changing anything, giving the epoch of each
+   listed site: `npm run --silent site-secret -- <site-id> <epoch>`. Without it,
+   a re-keyed site gets a secret the Worker refuses. Sites at `0` stay disabled
+   and need none.
 3. `npx wrangler secret put WORKER_SECRET`.
 4. Paste each new secret into its site and click **Test Connection**.
 
@@ -158,6 +170,13 @@ guess, so a typo is loud, not silent.
 Set a site's epoch to `0` to shut it out entirely (an offboarded client, or a
 site you believe is compromised and have not yet cleaned). Epoch 0 refuses every
 credential for that site, including the master.
+
+**Never remove or lower a `SITE_KEY_EPOCHS` entry while the same master is in
+use.** An unlisted site is at epoch 1, so doing either makes a retired secret
+valid again. To shut a site out, add `site:0` next to its existing entry (`0`
+wins over other entries for the same site). To let it back in, replace both
+with one number higher than any it has used (at least `2`), and mint its secret
+with that number.
 
 A leaked **master** exposes every site: rotate it as above.
 

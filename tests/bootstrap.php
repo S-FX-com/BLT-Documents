@@ -35,6 +35,16 @@ if ( ! function_exists( 'get_taxonomies' ) ) {
 		return isset( $GLOBALS['blt_test_taxonomies'] ) ? $GLOBALS['blt_test_taxonomies'] : array();
 	}
 }
+if ( ! function_exists( 'is_multisite' ) ) {
+	function is_multisite() {
+		return ! empty( $GLOBALS['blt_test_multisite'] );
+	}
+}
+if ( ! function_exists( 'get_current_blog_id' ) ) {
+	function get_current_blog_id() {
+		return 1;
+	}
+}
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $name, $value ) {
 		$GLOBALS['blt_test_options'][ $name ] = $value;

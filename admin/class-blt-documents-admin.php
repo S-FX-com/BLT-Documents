@@ -209,7 +209,26 @@ class BLT_Documents_Admin {
 	 * @return int Bytes.
 	 */
 	public static function upload_limit() {
-		return min( absint( BLT_Documents_Settings::get( 'max_upload_mb', 50 ) ) * MB_IN_BYTES, wp_max_upload_size() );
+		return (int) min( absint( BLT_Documents_Settings::get( 'max_upload_mb', 50 ) ) * MB_IN_BYTES, self::server_limit() );
+	}
+
+	/**
+	 * Largest upload PHP accepts.
+	 *
+	 * Not wp_max_upload_size(): on a network that is also capped by the Media
+	 * Library's per-file and quota settings, which documents never go through.
+	 *
+	 * @return int Bytes, PHP_INT_MAX when PHP sets no limit.
+	 */
+	public static function server_limit() {
+		$limits = array_filter(
+			array(
+				wp_convert_hr_to_bytes( (string) ini_get( 'upload_max_filesize' ) ),
+				wp_convert_hr_to_bytes( (string) ini_get( 'post_max_size' ) ),
+			)
+		);
+
+		return $limits ? (int) min( $limits ) : PHP_INT_MAX;
 	}
 
 	/**

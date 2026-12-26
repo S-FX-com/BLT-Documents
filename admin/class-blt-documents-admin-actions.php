@@ -76,14 +76,18 @@ class BLT_Documents_Admin_Actions {
 		BLT_Documents_Settings::ensure_site_id();
 
 		$notice = 'settings_saved';
+		$detail = '';
 
-		if ( isset( $raw['link_base'] ) && '' === BLT_Documents_Links::sanitize_base( $raw['link_base'] ) ) {
-			$notice = 'settings_saved_base_rejected';
+		// save() keeps the stored word when it refuses the new one, so any
+		// difference from what was typed means it was refused.
+		if ( isset( $raw['link_base'] ) && BLT_Documents_Links::sanitize_base( $raw['link_base'] ) !== BLT_Documents_Links::base() ) {
+			$detail = BLT_Documents_Links::base_collision( $raw['link_base'] );
+			$notice = '' !== $detail ? 'settings_saved_base_taken' : 'settings_saved_base_rejected';
 		} elseif ( BLT_Documents_Links::base() !== $old_base ) {
 			$notice = 'settings_saved_base_changed';
 		}
 
-		self::redirect( $notice, array( 'page' => BLT_Documents_Admin::SETTINGS_SLUG ) );
+		self::redirect( $notice, array( 'page' => BLT_Documents_Admin::SETTINGS_SLUG ), $detail );
 	}
 
 	/**
@@ -747,6 +751,8 @@ class BLT_Documents_Admin_Actions {
 			'settings_saved'               => array( 'success', __( 'Settings saved.', 'blt-documents' ) ),
 			'settings_saved_base_changed'  => array( 'warning', __( 'Settings saved. Your share links now start differently, so links you shared before no longer work.', 'blt-documents' ) ),
 			'settings_saved_base_rejected' => array( 'warning', __( 'Your other settings were saved, but that share-link word cannot be used, so the previous one was kept. Use a short word such as “doc” or “files”.', 'blt-documents' ) ),
+			/* translators: %s: why the share-link word was refused. */
+			'settings_saved_base_taken'    => array( 'warning', __( 'Your other settings were saved, but the previous share-link word was kept. %s', 'blt-documents' ) ),
 
 			'folder_added'                 => array( 'success', __( 'Folder created.', 'blt-documents' ) ),
 			'folder_saved'                 => array( 'success', __( 'Folder saved.', 'blt-documents' ) ),

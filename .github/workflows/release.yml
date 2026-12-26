@@ -16,14 +16,16 @@ on:
       bump:
         description: 'Version bump level'
         type: choice
-        options: [patch, minor, major]
-        default: patch
+        options: [auto, patch, minor, major]
+        default: auto
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-main
+  # Per ref: a manual run from another branch (which the job then skips) must
+  # not displace a pending release of main.
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -87,7 +89,7 @@ jobs:
             MODE=none
           else
             MODE=release
-            if [ -n "$INPUT_BUMP" ]; then
+            if [ -n "$INPUT_BUMP" ] && [ "$INPUT_BUMP" != "auto" ]; then
               LEVEL="$INPUT_BUMP"
             else
               case "$MESSAGES" in

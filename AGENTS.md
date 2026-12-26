@@ -60,7 +60,8 @@ between `worker/src/auth.ts` and `worker/scripts/site-secret.mjs`
   the file is replaced or retitled. Changing the base or a file's slug breaks old
   links (no redirect), and a released slug can be reused by another document. Every response sends `X-Robots-Tag: noindex, nofollow`,
   `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
-  `robots.txt` disallows `/{base}/` and `/wp-json/blt-documents/v1/`.
+  `robots.txt` disallows `/{base}/` and `/wp-json/blt-documents/v1/` (only the
+  main site has one on a subdirectory multisite).
 - **R2 objects are write-once.** The Worker's put is conditional on the key not
   existing (`If-None-Match: *`). An identical retry succeeds; a different body at
   an existing key returns `409`. New versions get new keys

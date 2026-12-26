@@ -257,14 +257,14 @@ class BLT_Documents_Links {
 		$file   = is_string( $slug ) && false !== $number ? BLT_Documents_Files::get_by_slug( $slug ) : null;
 
 		if ( ! $file ) {
-			$pagename = self::fallback_page( $wp );
+			$fallback = self::fallback_query( $wp );
 
-			if ( '' !== $pagename ) {
+			if ( $fallback ) {
 				// Not a document at all: give the address back to the page that
 				// lives there. Nothing document-related is sent, so the page is
 				// cached and indexed like any other.
 				unset( $wp->query_vars[ self::VAR_DOC ] );
-				$wp->query_vars['pagename'] = $pagename;
+				$wp->query_vars = array_merge( $wp->query_vars, $fallback );
 				return;
 			}
 		}
@@ -304,35 +304,89 @@ class BLT_Documents_Links {
 	}
 
 	/**
-	 * The published page a share-link address belongs to when no document does.
+	 * The page a share-link address belongs to when no document does.
 	 *
-	 * The share-link rules catch every /{base}/{anything}/ address, including
-	 * those of subpages of a page that lives at /{base}/. Such a subpage keeps
-	 * its address as long as no document has that slug. A document in any
-	 * state keeps the address to itself, a draft or trashed one too: its link
-	 * answers 404 and never shows a page instead.
+	 * The share-link rules catch every /{base}/{anything}/ address. Where a page
+	 * lives at /{base}/, that includes its subpages and the page's own numbered,
+	 * comment, feed, embed and trackback addresses. Each keeps working as long as no
+	 * document has that slug. A document in any state keeps the address to
+	 * itself, a draft or trashed one too: its link answers 404 and never shows a
+	 * page instead.
 	 *
 	 * @param WP $wp WordPress environment.
-	 * @return string Page path for the "pagename" query var, or ''.
+	 * @return array<string,string> Query vars that show the page, or an empty array.
 	 */
-	public static function fallback_page( $wp ) {
+	public static function fallback_query( $wp ) {
 		$slug = isset( $wp->query_vars[ self::VAR_DOC ] ) ? $wp->query_vars[ self::VAR_DOC ] : null;
 
 		if ( ! is_string( $slug ) || '' === $slug || isset( $wp->query_vars[ self::VAR_VERSION ] ) ) {
-			return '';
+			return array();
 		}
 
-		$path = self::base() . '/' . $slug;
+		$base = self::base();
+		$path = $base . '/' . $slug;
 
 		// Only the pretty address itself can be a page: ?blt_doc= added to some
 		// other URL names a document and nothing else.
 		if ( ! isset( $wp->request ) || trim( (string) $wp->request, '/' ) !== $path || self::slug_exists( $slug ) ) {
-			return '';
+			return array();
 		}
 
 		$page = get_page_by_path( $path );
+		$vars = array();
 
-		return $page && 'publish' === $page->post_status ? (string) get_page_uri( $page ) : '';
+		if ( ! $page ) {
+			$vars = self::page_view_vars( $slug );
+			$page = $vars ? get_page_by_path( $base ) : null;
+		}
+
+		if ( ! $page || ! self::may_show_page( $page ) ) {
+			return array();
+		}
+
+		return array( 'pagename' => (string) get_page_uri( $page ) ) + $vars;
+	}
+
+	/**
+	 * The query vars for a page's own address one segment below it. Pure.
+	 *
+	 * @param string $segment Last part of the address.
+	 * @return array<string,string> Empty when the segment is not such an address.
+	 */
+	public static function page_view_vars( $segment ) {
+		if ( ctype_digit( $segment ) ) {
+			return array( 'page' => $segment );
+		}
+
+		if ( in_array( $segment, array( 'feed', 'rdf', 'rss', 'rss2', 'atom' ), true ) ) {
+			return array( 'feed' => $segment );
+		}
+
+		if ( 'embed' === $segment ) {
+			return array( 'embed' => 'true' );
+		}
+
+		if ( 'trackback' === $segment ) {
+			return array( 'tb' => '1' );
+		}
+
+		return preg_match( '/^comment-page-([0-9]+)$/', $segment, $match )
+			? array( 'cpage' => $match[1] )
+			: array();
+	}
+
+	/**
+	 * Whether this visitor would be shown a page at all.
+	 *
+	 * @param object $page Post object.
+	 * @return bool
+	 */
+	private static function may_show_page( $page ) {
+		if ( 'publish' === $page->post_status ) {
+			return true;
+		}
+
+		return 'private' === $page->post_status && current_user_can( 'read_page', $page->ID );
 	}
 
 	/**
@@ -410,6 +464,21 @@ class BLT_Documents_Links {
 		if ( '' !== $tag_base ) {
 			/* translators: %1$s: link base. */
 			$claims[] = array( $front . $tag_base, __( '"%1$s" is the tag base of this site (see Settings > Permalinks), so tag archives would stop opening.', 'blt-documents' ), '' );
+		}
+
+		if ( 0 === strpos( (string) preg_replace( '#^/*(index\.php/+)?#', '', $structure ), '%category%' ) ) {
+			$categories = get_categories(
+				array(
+					'parent'     => 0,
+					'hide_empty' => false,
+				)
+			);
+
+			// Only top-level slugs can be the first word of a post's address.
+			foreach ( $categories as $category ) {
+				/* translators: 1: link base, 2: category name. */
+				$claims[] = array( $category->slug, __( '"%1$s" is the first word of the address of every post in the category "%2$s", so those posts would stop opening.', 'blt-documents' ), $category->name );
+			}
 		}
 
 		$objects = array_merge(
