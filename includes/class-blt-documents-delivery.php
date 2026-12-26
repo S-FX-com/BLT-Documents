@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Resolves which version a visitor may have, fetches it through the Worker and
+ * Resolves which version a visitor may have, fetches it from storage and
  * streams it. The static share link and the REST route both come through here,
  * so neither can skip a permission lock the other enforces.
  */
@@ -96,7 +96,7 @@ class BLT_Documents_Delivery {
 			exit;
 		}
 
-		$object = BLT_Documents_Worker_Client::get_object_to_file( $version->r2_key, $size );
+		$object = BLT_Documents_Storage::get_object_to_file( $version->r2_key, $size );
 
 		if ( is_wp_error( $object ) ) {
 			return self::unavailable( $object );
@@ -323,10 +323,10 @@ class BLT_Documents_Delivery {
 	/**
 	 * Turn a storage failure into a response that is safe to show.
 	 *
-	 * Transport errors name the Worker's host, which must never reach the
+	 * Transport errors name the storage host, which must never reach the
 	 * browser, so only document managers see the underlying message.
 	 *
-	 * @param WP_Error $error Error from the Worker client.
+	 * @param WP_Error $error Error from the storage client.
 	 * @return WP_Error
 	 */
 	private static function unavailable( $error ) {

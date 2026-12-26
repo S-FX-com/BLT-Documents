@@ -6,8 +6,10 @@
  *
  * @var array<string,mixed> $settings   Stored settings (raw; secret is encrypted).
  * @var bool                $has_secret Whether a Worker secret is stored.
+ * @var bool                $has_r2_secret Whether an R2 Secret Access Key is stored.
+ * @var string              $storage    Storage mode in use: 'r2' or 'worker'.
  * @var bool                $strong     Whether a strong AEAD backend is available.
- * @var bool                $configured Whether the Worker connection is complete.
+ * @var bool                $configured Whether the storage connection is complete.
  * @var string              $base_conflict What the share-link word collides with ('' = nothing).
  * @var string              $update_url Nonced manual "Check for Updates" URL ('' if unavailable).
  * @var int                 $last_check Unix timestamp of the last update check (0 if never).
@@ -28,7 +30,7 @@ $blt_documents_pretty  = '' !== (string) get_option( 'permalink_structure' );
 
 	<?php if ( ! $strong ) : ?>
 		<div class="notice notice-warning inline">
-			<p><?php esc_html_e( 'No strong encryption backend (libsodium or OpenSSL AES-GCM) was found on this server. The Worker secret will be stored with weak obfuscation only. Ask your host to enable the sodium or openssl PHP extension.', 'blt-documents' ); ?></p>
+			<p><?php esc_html_e( 'No strong encryption backend (libsodium or OpenSSL AES-GCM) was found on this server. Storage secrets will be stored with weak obfuscation only. Ask your host to enable the sodium or openssl PHP extension.', 'blt-documents' ); ?></p>
 		</div>
 	<?php endif; ?>
 
@@ -45,24 +47,76 @@ $blt_documents_pretty  = '' !== (string) get_option( 'permalink_structure' );
 						<span class="blt-badge blt-badge-off"><?php esc_html_e( 'Not set up', 'blt-documents' ); ?></span>
 					<?php endif; ?>
 				</div>
-				<p><?php esc_html_e( 'Where the files are kept. Send the Site ID below to whoever runs your Cloudflare account; they send back a Worker URL and a Worker Secret for this site.', 'blt-documents' ); ?></p>
+				<p><?php esc_html_e( 'Where this site’s files are kept. Each site uses its own Cloudflare account and bucket.', 'blt-documents' ); ?></p>
 			</div>
-			<div class="blt-card-body">
+			<div class="blt-card-body blt-doc-storage">
 				<div class="blt-field">
-					<div class="blt-field-label"><label for="blt-site-id"><?php esc_html_e( 'Site ID', 'blt-documents' ); ?></label></div>
-					<div>
-						<?php if ( '' !== (string) $settings['site_id'] ) : ?>
-							<?php blt_documents_copy_field( 'blt-site-id', $settings['site_id'], __( 'Site ID', 'blt-documents' ) ); ?>
-						<?php else : ?>
-							<input type="text" id="blt-site-id" class="regular-text" readonly value="" placeholder="<?php esc_attr_e( 'Created when you save these settings', 'blt-documents' ); ?>" />
-						<?php endif; ?>
-						<p class="blt-field-desc"><?php esc_html_e( 'The Cloudflare operator needs it to issue this site’s own Worker Secret. It never changes, and it is not secret.', 'blt-documents' ); ?></p>
+					<div class="blt-field-label"><?php esc_html_e( 'Connect with', 'blt-documents' ); ?></div>
+					<fieldset class="blt-doc-choices">
+						<legend class="screen-reader-text"><?php esc_html_e( 'Connect with', 'blt-documents' ); ?></legend>
+						<?php
+						blt_documents_choice( 'blt_settings[storage]', 'r2', __( 'Your own R2 bucket', 'blt-documents' ), esc_html__( 'This site talks to your bucket directly. There is nothing else to install.', 'blt-documents' ), $storage );
+						blt_documents_choice( 'blt_settings[storage]', 'worker', __( 'A BLT Documents Worker', 'blt-documents' ), esc_html__( 'For a Cloudflare Worker that you or your provider have deployed.', 'blt-documents' ), $storage );
+						?>
+					</fieldset>
+				</div>
+
+				<div class="blt-doc-storage-r2">
+					<div class="blt-field">
+						<div class="blt-field-label"><?php esc_html_e( 'In Cloudflare', 'blt-documents' ); ?></div>
+						<div>
+							<ol class="blt-doc-steps">
+								<li><?php esc_html_e( 'Open R2 and create a bucket for this site. Leave public access off: no custom domain and no r2.dev address.', 'blt-documents' ); ?></li>
+								<li><?php esc_html_e( 'In R2, under API tokens, choose Manage and create an Account API token with “Object Read & Write”, applied to that bucket only. A User token stops working when that person leaves the account.', 'blt-documents' ); ?></li>
+								<li><?php esc_html_e( 'Copy the values Cloudflare shows into the fields below, save, then test the connection.', 'blt-documents' ); ?></li>
+							</ol>
+						</div>
+					</div>
+					<div class="blt-field">
+						<div class="blt-field-label"><label for="blt-r2-account"><?php esc_html_e( 'Account ID', 'blt-documents' ); ?></label></div>
+						<div>
+							<input type="text" id="blt-r2-account" class="regular-text code" name="blt_settings[r2_account_id]" value="<?php echo esc_attr( $settings['r2_account_id'] ); ?>" autocomplete="off" spellcheck="false" />
+							<p class="blt-field-desc"><?php esc_html_e( '32 letters and digits, shown on the R2 overview page. You can also paste the S3 endpoint address.', 'blt-documents' ); ?></p>
+						</div>
+					</div>
+					<div class="blt-field">
+						<div class="blt-field-label"><label for="blt-r2-bucket"><?php esc_html_e( 'Bucket name', 'blt-documents' ); ?></label></div>
+						<div>
+							<input type="text" id="blt-r2-bucket" class="regular-text code" name="blt_settings[r2_bucket]" value="<?php echo esc_attr( $settings['r2_bucket'] ); ?>" autocomplete="off" spellcheck="false" />
+						</div>
+					</div>
+					<div class="blt-field">
+						<div class="blt-field-label"><label for="blt-r2-key"><?php esc_html_e( 'Access Key ID', 'blt-documents' ); ?></label></div>
+						<div>
+							<input type="text" id="blt-r2-key" class="regular-text code" name="blt_settings[r2_access_key_id]" value="<?php echo esc_attr( $settings['r2_access_key_id'] ); ?>" autocomplete="off" spellcheck="false" />
+						</div>
+					</div>
+					<div class="blt-field">
+						<div class="blt-field-label"><label for="blt-r2-secret"><?php esc_html_e( 'Secret Access Key', 'blt-documents' ); ?></label></div>
+						<div>
+							<input type="password" id="blt-r2-secret" class="regular-text code" name="blt_settings[r2_secret_access_key]" autocomplete="new-password" value="" placeholder="<?php echo $has_r2_secret ? esc_attr__( 'Saved. Leave empty to keep it.', 'blt-documents' ) : ''; ?>" />
+							<p class="blt-field-desc"><?php esc_html_e( 'Cloudflare shows it only once. It is stored encrypted and never shown again. Not the “token value”.', 'blt-documents' ); ?></p>
+						</div>
+					</div>
+					<div class="blt-field">
+						<div class="blt-field-label"><label for="blt-r2-jurisdiction"><?php esc_html_e( 'Jurisdiction', 'blt-documents' ); ?></label></div>
+						<div>
+							<select id="blt-r2-jurisdiction" name="blt_settings[r2_jurisdiction]">
+								<option value="" <?php selected( $settings['r2_jurisdiction'], '' ); ?>><?php esc_html_e( 'None (the usual choice)', 'blt-documents' ); ?></option>
+								<option value="eu" <?php selected( $settings['r2_jurisdiction'], 'eu' ); ?>><?php esc_html_e( 'European Union', 'blt-documents' ); ?></option>
+								<option value="us" <?php selected( $settings['r2_jurisdiction'], 'us' ); ?>><?php esc_html_e( 'United States', 'blt-documents' ); ?></option>
+								<option value="fedramp" <?php selected( $settings['r2_jurisdiction'], 'fedramp' ); ?>><?php esc_html_e( 'FedRAMP', 'blt-documents' ); ?></option>
+							</select>
+							<p class="blt-field-desc"><?php esc_html_e( 'Only if you chose one when creating the bucket.', 'blt-documents' ); ?></p>
+						</div>
 					</div>
 				</div>
+
+				<div class="blt-doc-storage-worker">
 				<div class="blt-field">
 					<div class="blt-field-label"><label for="blt-worker-url"><?php esc_html_e( 'Worker URL', 'blt-documents' ); ?></label></div>
 					<div>
-						<input type="url" id="blt-worker-url" class="regular-text code" name="blt_settings[worker_url]" value="<?php echo esc_attr( $settings['worker_url'] ); ?>" placeholder="https://docs.example.com" />
+						<input type="text" inputmode="url" id="blt-worker-url" class="regular-text code" name="blt_settings[worker_url]" value="<?php echo esc_attr( $settings['worker_url'] ); ?>" placeholder="https://docs.example.com" />
 						<p class="blt-field-desc"><?php esc_html_e( 'The address the Cloudflare operator gave you, without anything after the domain.', 'blt-documents' ); ?></p>
 					</div>
 				</div>
@@ -74,12 +128,25 @@ $blt_documents_pretty  = '' !== (string) get_option( 'permalink_structure' );
 							<?php
 							printf(
 								/* translators: %s: command to run. */
-								esc_html__( 'Paste this site’s own secret: the one issued for the Site ID above. It works for this site only, so do not reuse another site’s. The Cloudflare operator creates it by running %s in the Worker project.', 'blt-documents' ),
+								esc_html__( 'Paste this site’s own secret: the one issued for the Site ID below. It works for this site only, so do not reuse another site’s. The Cloudflare operator creates it by running %s in the Worker project.', 'blt-documents' ),
 								'<code>npm run site-secret -- ' . esc_html( '' !== (string) $settings['site_id'] ? $settings['site_id'] : '<site-id>' ) . '</code>'
 							);
 							?>
 						</p>
 						<p class="blt-field-desc"><?php esc_html_e( 'Only a Worker that serves this one site and no other uses its master secret here directly. The secret is stored encrypted and never shown again.', 'blt-documents' ); ?></p>
+					</div>
+				</div>
+				</div>
+
+				<div class="blt-field">
+					<div class="blt-field-label"><label for="blt-site-id"><?php esc_html_e( 'Site ID', 'blt-documents' ); ?></label></div>
+					<div>
+						<?php if ( '' !== (string) $settings['site_id'] ) : ?>
+							<?php blt_documents_copy_field( 'blt-site-id', $settings['site_id'], __( 'Site ID', 'blt-documents' ) ); ?>
+						<?php else : ?>
+							<input type="text" id="blt-site-id" class="regular-text" readonly value="" placeholder="<?php esc_attr_e( 'Created when you save these settings', 'blt-documents' ); ?>" />
+						<?php endif; ?>
+						<p class="blt-field-desc"><?php esc_html_e( 'The folder in storage that holds this site’s files. It never changes, and it is not secret. A Worker operator needs it to issue this site’s secret.', 'blt-documents' ); ?></p>
 					</div>
 				</div>
 				<div class="blt-field">
@@ -167,7 +234,9 @@ $blt_documents_pretty  = '' !== (string) get_option( 'permalink_structure' );
 									?>
 								</p>
 							<?php endif; ?>
-							<p class="blt-field-desc"><?php esc_html_e( 'Cloudflare has its own limit, set by the plan of the Cloudflare account: 100 MB on Free and Pro, 200 MB on Business, 500 MB on Enterprise. A larger upload is refused with “HTTP 413”, whatever you enter here.', 'blt-documents' ); ?></p>
+							<?php if ( 'worker' === $storage ) : ?>
+								<p class="blt-field-desc"><?php esc_html_e( 'Cloudflare has its own limit, set by the plan of the Cloudflare account: 100 MB on Free and Pro, 200 MB on Business, 500 MB on Enterprise. A larger upload is refused with “HTTP 413”, whatever you enter here.', 'blt-documents' ); ?></p>
+							<?php endif; ?>
 						</div>
 					</div>
 				</div>
@@ -213,7 +282,7 @@ $blt_documents_pretty  = '' !== (string) get_option( 'permalink_structure' );
 							<span class="blt-toggle-track" aria-hidden="true"><span class="blt-toggle-thumb"></span></span>
 							<span class="blt-toggle-text">
 								<span class="blt-toggle-label"><?php esc_html_e( 'Delete all plugin data when the plugin is deleted', 'blt-documents' ); ?></span>
-								<span class="blt-toggle-desc"><?php esc_html_e( 'Folders, documents, version records and settings. The stored files themselves are never deleted by the plugin; your Cloudflare operator can remove them.', 'blt-documents' ); ?></span>
+								<span class="blt-toggle-desc"><?php esc_html_e( 'Folders, documents, version records and settings. The stored files themselves are never deleted by the plugin; remove them in Cloudflare.', 'blt-documents' ); ?></span>
 							</span>
 						</label>
 					</div>

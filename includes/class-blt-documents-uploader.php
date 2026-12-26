@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Turns an uploaded file into a new immutable version: validates it, pushes
- * the bytes to R2 through the Worker, records the version, and repoints the
+ * the bytes to R2, records the version, and repoints the
  * file's current_version_id. Prior versions are never overwritten or removed.
  */
 class BLT_Documents_Uploader {
@@ -220,7 +220,7 @@ class BLT_Documents_Uploader {
 		}
 
 		if ( ! BLT_Documents_Settings::is_configured() ) {
-			return new WP_Error( 'blt_documents_not_configured', __( 'Connect the Cloudflare Worker in Settings before uploading.', 'blt-documents' ) );
+			return new WP_Error( 'blt_documents_not_configured', __( 'Connect your Cloudflare storage in Settings before uploading.', 'blt-documents' ) );
 		}
 
 		$valid = self::validate( $upload );
@@ -252,7 +252,7 @@ class BLT_Documents_Uploader {
 		}
 
 		if ( ! BLT_Documents_Settings::is_configured() ) {
-			return new WP_Error( 'blt_documents_not_configured', __( 'Connect the Cloudflare Worker in Settings before importing.', 'blt-documents' ) );
+			return new WP_Error( 'blt_documents_not_configured', __( 'Connect your Cloudflare storage in Settings before importing.', 'blt-documents' ) );
 		}
 
 		if ( ! is_readable( $path ) ) {
@@ -292,9 +292,9 @@ class BLT_Documents_Uploader {
 			return new WP_Error( 'blt_documents_read_failed', __( 'Could not read the upload file.', 'blt-documents' ) );
 		}
 
-		$key = BLT_Documents_Worker_Client::object_key( $folder_slug, $file_slug, $version_no, $ext, $sha256 );
+		$key = BLT_Documents_Storage::object_key( $folder_slug, $file_slug, $version_no, $ext, $sha256 );
 
-		$put = BLT_Documents_Worker_Client::put_object( $key, $path, $mime, $sha256 );
+		$put = BLT_Documents_Storage::put_object( $key, $path, $mime, $sha256 );
 
 		if ( is_wp_error( $put ) ) {
 			return $put;

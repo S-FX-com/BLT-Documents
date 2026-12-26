@@ -479,10 +479,12 @@ class BLT_Documents_Admin {
 	public function render_settings_page() {
 		$this->guard();
 
-		$settings   = BLT_Documents_Settings::all();
-		$has_secret = '' !== (string) BLT_Documents_Settings::get( 'worker_secret' );
-		$strong     = BLT_Documents_Crypto::is_strong();
-		$configured = BLT_Documents_Settings::is_configured();
+		$settings      = BLT_Documents_Settings::all();
+		$has_secret    = '' !== (string) BLT_Documents_Settings::get( 'worker_secret' );
+		$has_r2_secret = '' !== (string) BLT_Documents_Settings::get( 'r2_secret_access_key' );
+		$storage       = BLT_Documents_Settings::storage_mode();
+		$strong        = BLT_Documents_Crypto::is_strong();
+		$configured    = BLT_Documents_Settings::is_configured();
 
 		require_once BLT_DOCUMENTS_DIR . 'admin/views/partials.php';
 
@@ -551,14 +553,14 @@ class BLT_Documents_Admin {
 	 * ------------------------------------------------------------------- */
 
 	/**
-	 * Test the Worker connection.
+	 * Test the storage connection.
 	 *
 	 * @return void
 	 */
 	public function ajax_test_connection() {
 		$this->verify_ajax();
 
-		$result  = BLT_Documents_Worker_Client::health();
+		$result  = BLT_Documents_Storage::health();
 		$ok      = is_array( $result ) && ! empty( $result['ok'] );
 		$payload = array(
 			'message' => is_array( $result ) && isset( $result['message'] ) && is_string( $result['message'] ) ? $result['message'] : '',
@@ -581,7 +583,9 @@ class BLT_Documents_Admin {
 		}
 
 		if ( BLT_Documents_Settings::is_configured() ) {
-			$payload['detail'] = __( 'Check the Worker URL, and that the Worker Secret is the one issued for this site’s Site ID. Remember to save before testing.', 'blt-documents' );
+			$payload['detail'] = 'worker' === BLT_Documents_Settings::storage_mode()
+				? __( 'Check the Worker URL, and that the Worker Secret is the one issued for this site’s Site ID. Remember to save before testing.', 'blt-documents' )
+				: __( 'The test uses the saved values, so save first if you changed something.', 'blt-documents' );
 		}
 
 		wp_send_json_error( $payload );

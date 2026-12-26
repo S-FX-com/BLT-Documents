@@ -45,6 +45,11 @@ if ( ! function_exists( 'get_current_blog_id' ) ) {
 		return 1;
 	}
 }
+if ( ! function_exists( 'untrailingslashit' ) ) {
+	function untrailingslashit( $value ) {
+		return rtrim( $value, '/\\' );
+	}
+}
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $name, $value ) {
 		$GLOBALS['blt_test_options'][ $name ] = $value;

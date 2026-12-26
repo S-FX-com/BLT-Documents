@@ -32,13 +32,13 @@ between `worker/src/auth.ts` and `worker/scripts/site-secret.mjs`
 
 ## Security invariants (do not regress)
 
-- **Files have no public URL.** Every byte comes out of R2 through the Worker,
-  on a request signed with the site's derived secret. The R2 key, the Worker URL
+- **Files have no public URL.** Only WordPress reads R2: with the site's own R2 token
+  (SigV4), or through the Worker with the site's derived secret. The R2 key, the Worker URL
   and the signature never reach the browser, and no response carries them.
 - **One delivery path.** Every byte is streamed by `BLT_Documents_Delivery::send()`
   after `BLT_Documents_Delivery::resolve()` has decided access. The share-link
   front controller, the legacy REST route and any future route must go through
-  these two methods. Do not call `BLT_Documents_Worker_Client::get_object_to_file()`
+  these two methods. Do not call `BLT_Documents_Storage::get_object_to_file()`
   from anywhere else.
 - **Permission locks apply to every path.** A document's effective level
   (its own, else the nearest ancestor folder's, else public) is checked in
@@ -62,13 +62,20 @@ between `worker/src/auth.ts` and `worker/scripts/site-secret.mjs`
   `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
   `robots.txt` disallows `/{base}/` and `/wp-json/blt-documents/v1/` (only the
   main site has one on a subdirectory multisite).
-- **R2 objects are write-once.** The Worker's put is conditional on the key not
-  existing (`If-None-Match: *`). An identical retry succeeds; a different body at
-  an existing key returns `409`. New versions get new keys
+- **R2 objects are write-once.** Both storage modes put with `If-None-Match: *`.
+  An identical retry succeeds; a different body at an existing key is refused
+  (the Worker returns `409`). In direct mode this is the plugin's discipline
+  only: the site's R2 token could overwrite or delete. New versions get new keys
   (`v{n}-{sha12}.{ext}`). The plugin never overwrites an object. Direct
   bucket access (dashboard, S3 tokens) is outside this guarantee.
-- **Integrity is checked on write.** The Worker requires a SHA-256 on every put
-  and R2 rejects bytes that do not match it.
+- **Integrity is checked on write.** Every put carries the file's SHA-256 (the
+  Worker requires it; direct mode signs it as the payload hash) and R2 rejects
+  bytes that do not match it.
+- **No shipped storage.** The plugin has no default account, bucket, Worker URL
+  or key. Each site configures its own.
+- **The R2 endpoint host is built only from validated values** (32-hex account
+  ID, listed jurisdiction). Do not let free text into it: the site's keys sign
+  requests sent there.
 - **Nothing is destroyed through the admin flow.** "Remove" trashes the file
   record, and version rows and R2 objects are kept. A file row is hard-deleted
   only to roll back a first upload that failed. A folder row can be deleted when

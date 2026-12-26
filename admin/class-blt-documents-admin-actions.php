@@ -70,9 +70,12 @@ class BLT_Documents_Admin_Actions {
 		// The Site ID is shown read-only: changing it would orphan stored files.
 		unset( $raw['site_id'] );
 
-		$old_base = BLT_Documents_Links::base();
+		$old_base   = BLT_Documents_Links::base();
+		$old_mode   = BLT_Documents_Settings::storage_mode();
+		$old_place  = BLT_Documents_Settings::storage_place();
+		$was_set_up = BLT_Documents_Settings::is_configured();
 
-		BLT_Documents_Settings::save( $raw );
+		$saved = BLT_Documents_Settings::save( $raw );
 		BLT_Documents_Settings::ensure_site_id();
 
 		$notice = 'settings_saved';
@@ -87,7 +90,103 @@ class BLT_Documents_Admin_Actions {
 			$notice = 'settings_saved_base_changed';
 		}
 
-		self::redirect( $notice, array( 'page' => BLT_Documents_Admin::SETTINGS_SLUG ), $detail );
+		// What happened to storage is said as well, never instead.
+		$extra = self::storage_notices( $raw, $saved, $old_mode, $old_place, $was_set_up );
+
+		self::redirect( $notice, array( 'page' => BLT_Documents_Admin::SETTINGS_SLUG ), $detail, array(), $extra );
+	}
+
+	/**
+	 * Check what a save did to the storage connection.
+	 *
+	 * @param array<string,string> $raw        Submitted values.
+	 * @param array<string,mixed>  $saved      Stored settings.
+	 * @param string               $old_mode   Mode before the save.
+	 * @param string               $old_place  Bucket or Worker before the save.
+	 * @param bool                 $was_set_up Whether the connection was complete.
+	 * @return array<int,array{0:string,1:string}> Notice code and detail pairs.
+	 */
+	private static function storage_notices( array $raw, array $saved, $old_mode, $old_place, $was_set_up ) {
+		$notices = array();
+		$refused = self::refused_storage_fields( $raw, $saved );
+
+		if ( $refused ) {
+			$notices[] = array( 'settings_saved_storage_rejected', implode( ', ', $refused ) );
+		}
+
+		$wanted = isset( $raw['storage'] ) && in_array( $raw['storage'], array( 'r2', 'worker' ), true ) ? $raw['storage'] : $old_mode;
+		$mode   = BLT_Documents_Settings::storage_mode();
+
+		if ( $wanted !== $mode ) {
+			// save() would not leave a working connection for an unfinished one.
+			$labels    = self::storage_labels();
+			$missing   = BLT_Documents_Settings::missing( BLT_Documents_Settings::all(), $wanted );
+			$notices[] = array( 'settings_storage_incomplete', implode( ', ', array_intersect_key( $labels, array_flip( $missing ) ) ) );
+		} elseif ( $was_set_up && $mode !== $old_mode ) {
+			// Complete is not the same as right. Try it before relying on it.
+			$health = BLT_Documents_Storage::health();
+
+			if ( empty( $health['ok'] ) ) {
+				BLT_Documents_Settings::set_storage_mode( $old_mode );
+				$notices[] = array( 'settings_storage_failed', (string) $health['message'] );
+
+				return $notices;
+			}
+		}
+
+		$moved = BLT_Documents_Settings::storage_place() !== $old_place || ! $was_set_up;
+
+		if ( $moved && BLT_Documents_Settings::is_configured() ) {
+			$key   = BLT_Documents_Versions::latest_key();
+			$found = '' === $key ? true : BLT_Documents_Storage::has_object( $key );
+
+			if ( true !== $found ) {
+				$notices[] = array( false === $found ? 'settings_storage_files_missing' : 'settings_storage_check_files', '' );
+			}
+		}
+
+		return $notices;
+	}
+
+	/**
+	 * What the connection fields are called on the settings screen.
+	 *
+	 * @return array<string,string>
+	 */
+	private static function storage_labels() {
+		return array(
+			'r2_account_id'        => __( 'Account ID', 'blt-documents' ),
+			'r2_bucket'            => __( 'Bucket name', 'blt-documents' ),
+			'r2_access_key_id'     => __( 'Access Key ID', 'blt-documents' ),
+			'r2_secret_access_key' => __( 'Secret Access Key', 'blt-documents' ),
+			'worker_url'           => __( 'Worker URL', 'blt-documents' ),
+			'worker_secret'        => __( 'Worker Secret', 'blt-documents' ),
+		);
+	}
+
+	/**
+	 * The R2 fields whose typed value was not kept.
+	 *
+	 * @param array<string,string> $raw   Submitted values.
+	 * @param array<string,mixed>  $saved Stored values.
+	 * @return array<int,string> Field labels.
+	 */
+	private static function refused_storage_fields( array $raw, array $saved ) {
+		$labels  = self::storage_labels();
+		$refused = array();
+
+		if ( isset( $raw['r2_account_id'] ) && '' !== trim( $raw['r2_account_id'] )
+			&& '' === BLT_Documents_Settings::parse_account_id( $raw['r2_account_id'] )['account'] ) {
+			$refused[] = $labels['r2_account_id'];
+		}
+
+		foreach ( array( 'r2_bucket', 'r2_access_key_id' ) as $key ) {
+			if ( isset( $raw[ $key ] ) && trim( $raw[ $key ] ) !== (string) $saved[ $key ] ) {
+				$refused[] = $labels[ $key ];
+			}
+		}
+
+		return $refused;
 	}
 
 	/**
@@ -672,18 +771,20 @@ class BLT_Documents_Admin_Actions {
 	 * @param array<string,mixed> $args   Query args of the screen to show.
 	 * @param string              $detail Text for the notice's placeholder.
 	 * @param array<string,mixed> $form   Submitted values, to refill the form.
+	 * @param array<int,array{0:string,1:string}> $extra Further notices: code and detail.
 	 * @return void
 	 */
-	private static function redirect( $notice, array $args = array(), $detail = '', array $form = array() ) {
+	private static function redirect( $notice, array $args = array(), $detail = '', array $form = array(), array $extra = array() ) {
 		unset( $form['document'] );
 
-		if ( '' !== $detail || $form ) {
+		if ( '' !== $detail || $form || $extra ) {
 			set_transient(
 				self::FLASH_PREFIX . get_current_user_id(),
 				array(
 					'notice' => $notice,
 					'detail' => $detail,
 					'form'   => $form,
+					'extra'  => $extra,
 				),
 				5 * MINUTE_IN_SECONDS
 			);
@@ -712,6 +813,7 @@ class BLT_Documents_Admin_Actions {
 					'notice' => '',
 					'detail' => '',
 					'form'   => array(),
+					'extra'  => array(),
 				);
 			}
 		}
@@ -748,61 +850,69 @@ class BLT_Documents_Admin_Actions {
 	 */
 	private static function notices() {
 		return array(
-			'settings_saved'               => array( 'success', __( 'Settings saved.', 'blt-documents' ) ),
-			'settings_saved_base_changed'  => array( 'warning', __( 'Settings saved. Your share links now start differently, so links you shared before no longer work.', 'blt-documents' ) ),
-			'settings_saved_base_rejected' => array( 'warning', __( 'Your other settings were saved, but that share-link word cannot be used, so the previous one was kept. Use a short word such as “doc” or “files”.', 'blt-documents' ) ),
+			'settings_saved'                  => array( 'success', __( 'Settings saved.', 'blt-documents' ) ),
+			'settings_saved_base_changed'     => array( 'warning', __( 'Settings saved. Your share links now start differently, so links you shared before no longer work.', 'blt-documents' ) ),
+			'settings_saved_base_rejected'    => array( 'warning', __( 'Your other settings were saved, but that share-link word cannot be used, so the previous one was kept. Use a short word such as “doc” or “files”.', 'blt-documents' ) ),
+			/* translators: %s: names of the fields. */
+			'settings_saved_storage_rejected' => array( 'error', __( 'Saved, except for these, which do not look right and were left as they were: %s', 'blt-documents' ) ),
+			/* translators: %s: names of the fields. */
+			'settings_storage_incomplete'     => array( 'error', __( 'The connection was not switched, because these are still missing: %s. Documents are served the way they were.', 'blt-documents' ) ),
+			/* translators: %s: what went wrong. */
+			'settings_storage_failed'         => array( 'error', __( 'The connection was not switched, because the new one did not work. Documents are served the way they were. %s', 'blt-documents' ) ),
+			'settings_storage_files_missing'  => array( 'warning', __( 'The file uploaded last cannot be found with this connection. Documents uploaded before will not open until their files are in this bucket.', 'blt-documents' ) ),
+			'settings_storage_check_files'    => array( 'warning', __( 'You changed where files are kept. Open a document you uploaded earlier to check it: it only opens if its file is there.', 'blt-documents' ) ),
 			/* translators: %s: why the share-link word was refused. */
-			'settings_saved_base_taken'    => array( 'warning', __( 'Your other settings were saved, but the previous share-link word was kept. %s', 'blt-documents' ) ),
+			'settings_saved_base_taken'       => array( 'warning', __( 'Your other settings were saved, but the previous share-link word was kept. %s', 'blt-documents' ) ),
 
-			'folder_added'                 => array( 'success', __( 'Folder created.', 'blt-documents' ) ),
-			'folder_saved'                 => array( 'success', __( 'Folder saved.', 'blt-documents' ) ),
-			'folder_moved'                 => array( 'success', __( 'Folder moved. If a page on your site already shows this folder or its subfolders, copy the new shortcode from below and paste it there.', 'blt-documents' ) ),
+			'folder_added'                    => array( 'success', __( 'Folder created.', 'blt-documents' ) ),
+			'folder_saved'                    => array( 'success', __( 'Folder saved.', 'blt-documents' ) ),
+			'folder_moved'                    => array( 'success', __( 'Folder moved. If a page on your site already shows this folder or its subfolders, copy the new shortcode from below and paste it there.', 'blt-documents' ) ),
 			/* translators: %s: folder name. */
-			'folder_deleted'               => array( 'success', __( 'The folder “%s” was deleted.', 'blt-documents' ) ),
-			'folder_name_required'         => array( 'error', __( 'Please give the folder a name.', 'blt-documents' ) ),
-			'folder_parent_missing'        => array( 'error', __( 'The folder you wanted to put this in no longer exists. Please choose another.', 'blt-documents' ) ),
-			'folder_inside_itself'         => array( 'error', __( 'A folder cannot be moved into itself or one of its own subfolders. Nothing was changed.', 'blt-documents' ) ),
-			'folder_not_empty'             => array( 'error', __( 'This folder still contains documents, so it was not deleted. Move them to another folder or to the trash first.', 'blt-documents' ) ),
-			'folder_has_subfolders'        => array( 'error', __( 'This folder still contains other folders, so it was not deleted. Delete or move those first.', 'blt-documents' ) ),
-			'folder_delete_error'          => array( 'error', __( 'The folder could not be deleted. Please try again.', 'blt-documents' ) ),
-			'folder_error'                 => array( 'error', __( 'The folder could not be saved, and nothing was changed. Please try again.', 'blt-documents' ) ),
-			'folder_missing'               => array( 'error', __( 'That folder no longer exists.', 'blt-documents' ) ),
+			'folder_deleted'                  => array( 'success', __( 'The folder “%s” was deleted.', 'blt-documents' ) ),
+			'folder_name_required'            => array( 'error', __( 'Please give the folder a name.', 'blt-documents' ) ),
+			'folder_parent_missing'           => array( 'error', __( 'The folder you wanted to put this in no longer exists. Please choose another.', 'blt-documents' ) ),
+			'folder_inside_itself'            => array( 'error', __( 'A folder cannot be moved into itself or one of its own subfolders. Nothing was changed.', 'blt-documents' ) ),
+			'folder_not_empty'                => array( 'error', __( 'This folder still contains documents, so it was not deleted. Move them to another folder or to the trash first.', 'blt-documents' ) ),
+			'folder_has_subfolders'           => array( 'error', __( 'This folder still contains other folders, so it was not deleted. Delete or move those first.', 'blt-documents' ) ),
+			'folder_delete_error'             => array( 'error', __( 'The folder could not be deleted. Please try again.', 'blt-documents' ) ),
+			'folder_error'                    => array( 'error', __( 'The folder could not be saved, and nothing was changed. Please try again.', 'blt-documents' ) ),
+			'folder_missing'                  => array( 'error', __( 'That folder no longer exists.', 'blt-documents' ) ),
 
 			/* translators: %s: document title. */
-			'file_added'                   => array( 'success', __( '“%s” was added and is published.', 'blt-documents' ) ),
+			'file_added'                      => array( 'success', __( '“%s” was added and is published.', 'blt-documents' ) ),
 			/* translators: %s: document title. */
-			'file_added_draft'             => array( 'success', __( '“%s” was added as a draft. Visitors cannot open it until you publish it.', 'blt-documents' ) ),
-			'file_saved'                   => array( 'success', __( 'Changes saved.', 'blt-documents' ) ),
+			'file_added_draft'                => array( 'success', __( '“%s” was added as a draft. Visitors cannot open it until you publish it.', 'blt-documents' ) ),
+			'file_saved'                      => array( 'success', __( 'Changes saved.', 'blt-documents' ) ),
 			/* translators: %s: new link name. */
-			'file_saved_slug'              => array( 'warning', __( 'Changes saved. The share link now ends in “%s”; the old link no longer works.', 'blt-documents' ) ),
+			'file_saved_slug'                 => array( 'warning', __( 'Changes saved. The share link now ends in “%s”; the old link no longer works.', 'blt-documents' ) ),
 			/* translators: %s: new link name. */
-			'file_saved_slug_taken'        => array( 'warning', __( 'Changes saved. Another document already uses the link name you typed, so the share link now ends in “%s”. The old link no longer works.', 'blt-documents' ) ),
+			'file_saved_slug_taken'           => array( 'warning', __( 'Changes saved. Another document already uses the link name you typed, so the share link now ends in “%s”. The old link no longer works.', 'blt-documents' ) ),
 			/* translators: %s: version number. */
-			'file_replaced'                => array( 'success', __( 'Version %s was uploaded and is now the current version. The share link already serves it.', 'blt-documents' ) ),
+			'file_replaced'                   => array( 'success', __( 'Version %s was uploaded and is now the current version. The share link already serves it.', 'blt-documents' ) ),
 			/* translators: %s: document title. */
-			'file_trashed'                 => array( 'success', __( '“%s” was moved to the trash. Its share link has stopped working, and all its versions are kept.', 'blt-documents' ) ),
-			'file_restored'                => array( 'success', __( 'Restored as a draft. When it is ready for visitors, set Status to Published and save.', 'blt-documents' ) ),
-			'file_restored_moved'          => array( 'warning', __( 'Restored as a draft. Its folder no longer exists, so it is not in any folder now. Choose a folder and check who can open it before you publish.', 'blt-documents' ) ),
+			'file_trashed'                    => array( 'success', __( '“%s” was moved to the trash. Its share link has stopped working, and all its versions are kept.', 'blt-documents' ) ),
+			'file_restored'                   => array( 'success', __( 'Restored as a draft. When it is ready for visitors, set Status to Published and save.', 'blt-documents' ) ),
+			'file_restored_moved'             => array( 'warning', __( 'Restored as a draft. Its folder no longer exists, so it is not in any folder now. Choose a folder and check who can open it before you publish.', 'blt-documents' ) ),
 			/* translators: %s: document title. */
-			'file_restore_error'           => array( 'error', __( '“%s” could not be restored. It may have been restored already.', 'blt-documents' ) ),
-			'file_title_required'          => array( 'error', __( 'Please give the document a title.', 'blt-documents' ) ),
-			'file_folder_missing'          => array( 'error', __( 'That folder no longer exists. Please choose another.', 'blt-documents' ) ),
-			'file_missing'                 => array( 'error', __( 'That document no longer exists.', 'blt-documents' ) ),
-			'file_in_trash'                => array( 'error', __( 'That document is in the trash. Restore it first.', 'blt-documents' ) ),
-			'file_error'                   => array( 'error', __( 'The document could not be saved, and nothing was changed. Please try again.', 'blt-documents' ) ),
-			'access_invalid'               => array( 'error', __( 'Please choose who can open this. Nothing was changed.', 'blt-documents' ) ),
-			'access_roles_required'        => array( 'error', __( 'Nothing was saved: you chose “Specific roles” but did not tick a role, which would lock this to document managers only. Tick at least one role, or choose another option.', 'blt-documents' ) ),
+			'file_restore_error'              => array( 'error', __( '“%s” could not be restored. It may have been restored already.', 'blt-documents' ) ),
+			'file_title_required'             => array( 'error', __( 'Please give the document a title.', 'blt-documents' ) ),
+			'file_folder_missing'             => array( 'error', __( 'That folder no longer exists. Please choose another.', 'blt-documents' ) ),
+			'file_missing'                    => array( 'error', __( 'That document no longer exists.', 'blt-documents' ) ),
+			'file_in_trash'                   => array( 'error', __( 'That document is in the trash. Restore it first.', 'blt-documents' ) ),
+			'file_error'                      => array( 'error', __( 'The document could not be saved, and nothing was changed. Please try again.', 'blt-documents' ) ),
+			'access_invalid'                  => array( 'error', __( 'Please choose who can open this. Nothing was changed.', 'blt-documents' ) ),
+			'access_roles_required'           => array( 'error', __( 'Nothing was saved: you chose “Specific roles” but did not tick a role, which would lock this to document managers only. Tick at least one role, or choose another option.', 'blt-documents' ) ),
 
 			/* translators: %s: version number. */
-			'version_current'              => array( 'success', __( 'Version %s is now the current version. No version was deleted.', 'blt-documents' ) ),
-			'version_missing'              => array( 'error', __( 'That version does not belong to this document. Nothing was changed.', 'blt-documents' ) ),
-			'history_denied'               => array( 'error', __( 'You do not have permission to see or switch between versions of this document. Nothing was changed.', 'blt-documents' ) ),
-			'version_error'                => array( 'error', __( 'The current version could not be changed. Please try again.', 'blt-documents' ) ),
+			'version_current'                 => array( 'success', __( 'Version %s is now the current version. No version was deleted.', 'blt-documents' ) ),
+			'version_missing'                 => array( 'error', __( 'That version does not belong to this document. Nothing was changed.', 'blt-documents' ) ),
+			'history_denied'                  => array( 'error', __( 'You do not have permission to see or switch between versions of this document. Nothing was changed.', 'blt-documents' ) ),
+			'version_error'                   => array( 'error', __( 'The current version could not be changed. Please try again.', 'blt-documents' ) ),
 
 			/* translators: %s: reason. */
-			'upload_error'                 => array( 'error', __( 'The file was not uploaded. %s', 'blt-documents' ) ),
-			'upload_too_large'             => array( 'error', self::too_large_message() ),
-			'unknown_action'               => array( 'error', __( 'That action is not available. Nothing was changed.', 'blt-documents' ) ),
+			'upload_error'                    => array( 'error', __( 'The file was not uploaded. %s', 'blt-documents' ) ),
+			'upload_too_large'                => array( 'error', self::too_large_message() ),
+			'unknown_action'                  => array( 'error', __( 'That action is not available. Nothing was changed.', 'blt-documents' ) ),
 		);
 	}
 
@@ -824,24 +934,29 @@ class BLT_Documents_Admin_Actions {
 			return;
 		}
 
-		list( $type, $message ) = $notices[ $code ];
+		$flash = self::flash();
 
-		$flash  = self::flash();
-		$detail = $flash['detail'];
-
-		// Without its detail (a reloaded or hand-made URL) the text would be incomplete.
-		if ( false !== strpos( $message, '%s' ) ) {
-			if ( '' === $detail ) {
-				return;
+		foreach ( array_merge( array( array( $code, $flash['detail'] ) ), isset( $flash['extra'] ) ? $flash['extra'] : array() ) as $notice ) {
+			if ( ! isset( $notices[ $notice[0] ] ) ) {
+				continue;
 			}
 
-			$message = sprintf( $message, $detail );
-		}
+			list( $type, $message ) = $notices[ $notice[0] ];
 
-		printf(
-			'<div class="notice notice-%1$s is-dismissible"><p>%2$s</p></div>',
-			esc_attr( $type ),
-			esc_html( $message )
-		);
+			// Without its detail (a reloaded or hand-made URL) the text would be incomplete.
+			if ( false !== strpos( $message, '%s' ) ) {
+				if ( '' === (string) $notice[1] ) {
+					continue;
+				}
+
+				$message = sprintf( $message, $notice[1] );
+			}
+
+			printf(
+				'<div class="notice notice-%1$s is-dismissible"><p>%2$s</p></div>',
+				esc_attr( $type ),
+				esc_html( $message )
+			);
+		}
 	}
 }

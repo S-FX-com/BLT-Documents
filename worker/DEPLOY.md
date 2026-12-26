@@ -4,6 +4,10 @@ The Worker is the enforcement + delivery plane. It gates a **private** R2
 bucket: objects have no public URL, and every read or write needs a fresh,
 HMAC-signed request from the BLT Documents WordPress plugin.
 
+**The Worker is optional.** A site can connect to its own R2 bucket directly in
+the plugin's Settings, with nothing to deploy (see the repository README). Use a
+Worker when the bucket's owner should not hand R2 keys to the sites.
+
 ## Choose a setup
 
 | | Multi-tenant (several sites, one Worker) | Single-tenant (one site) |

@@ -8,7 +8,7 @@ Stable tag: 1.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Secure, versioned document delivery for governance boards. Files stay in a private Cloudflare R2 bucket behind an HMAC-signed Worker.
+Secure, versioned document delivery for governance boards. Files stay in your own private Cloudflare R2 bucket.
 
 == Description ==
 
@@ -32,10 +32,9 @@ and an admin can replace the file at any time. Earlier versions are kept.
   cards or a folder tree, and show a single document as a button, a link, a card
   or a table row. Folders can be nested. Links are real HTML links and work
   without JavaScript.
-* **Private storage.** Files are stored in a private Cloudflare R2 bucket with
-  no public access. The browser talks only to WordPress. A self-hosted Worker
-  checks a signed, short-lived request before it reads or writes storage.
-  Each site uses its own derived secret.
+* **Private storage.** Files are stored in your own private Cloudflare R2 bucket
+  with no public access. You enter the bucket and its API token in the plugin's
+  settings. The browser talks only to WordPress.
 * **Noindex.** Document responses send `noindex, nofollow` and the share-link
   paths are disallowed in robots.txt where the site has one (see the FAQ for
   multisite).
@@ -56,28 +55,35 @@ and an admin can replace the file at any time. Earlier versions are kept.
 
 = Architecture =
 
-WordPress plugin (control plane) + self-hosted Cloudflare Worker
-(enforcement and delivery plane) + Cloudflare R2 (private storage). The Worker
-source and its setup runbook are in the GitHub repository, not in the plugin zip:
+WordPress plugin + your Cloudflare R2 bucket. The plugin signs each request to
+R2 with the bucket's API token. Instead, a site can connect through the optional
+BLT Documents Worker, whose source and setup runbook are in the GitHub
+repository, not in the plugin zip:
 https://github.com/S-FX-com/BLT-Documents/blob/main/worker/DEPLOY.md
+
+= External service =
+
+The plugin sends uploaded documents to Cloudflare R2 (at
+`<account-id>.r2.cloudflarestorage.com`, using your account) and fetches them
+from there, or from the Worker address you enter. Nothing is stored or fetched
+until you configure one. See https://www.cloudflare.com/terms/ and
+https://www.cloudflare.com/privacypolicy/
 
 == Installation ==
 
 1. Install and activate the plugin.
-2. Deploy the Cloudflare Worker from the GitHub repository, following
-   https://github.com/S-FX-com/BLT-Documents/blob/main/worker/DEPLOY.md
-   (upgrading from 1.1: see Upgrade Notice first). Create the private R2 bucket
-   and set the master `WORKER_SECRET`.
-3. Copy the site's Site ID from **BLT Documents → Settings**. Ask the Worker
-   operator for this site's secret, derived from the master for that Site ID
-   (`npm run site-secret -- <site-id>` in the worker directory).
-4. In **BLT Documents → Settings**, enter the Worker URL and the site's secret,
-   then click **Test Connection**. **Max upload size (MB)** defaults to 50. Keep
-   it below the request-body cap of the Cloudflare zone serving the Worker: 100
-   MB on Free and Pro, 200 MB on Business, higher on Enterprise. The setting
-   accepts up to 500, but Cloudflare refuses a larger upload with HTTP 413.
+2. In the Cloudflare dashboard, open R2 and create a bucket for this site. Leave
+   public access off.
+3. In R2, under API tokens, create an **Account API token** with **Object Read &
+   Write**, applied to that bucket only. A User token stops working when that
+   person leaves the account.
+4. In **BLT Documents → Settings**, enter the Account ID, Bucket name, Access Key
+   ID and Secret Access Key, save, and click **Test Connection**.
 5. Create a folder, add documents, and copy a document's share link, or place
    `[blt_documents folder="..."]` or `[blt_document slug="..."]` on a page.
+
+If someone else runs a BLT Documents Worker for you, choose **A BLT Documents
+Worker** in Settings and enter the Worker URL and secret they give you.
 
 == Frequently Asked Questions ==
 
@@ -86,6 +92,18 @@ https://github.com/S-FX-com/BLT-Documents/blob/main/worker/DEPLOY.md
 In a private Cloudflare R2 bucket with no public access. The plugin does not
 expose a file URL. Documents are served through WordPress share links, which
 apply the permission locks on every request.
+
+= Do I need to deploy a Cloudflare Worker? =
+
+No. Create a bucket and its API token and enter them in Settings. The token can
+read, replace and delete objects in its bucket, so give each site its own bucket
+and scope the token to it.
+
+= Can I move to another bucket? =
+
+Copy the objects to the new bucket with their names unchanged, then change the
+settings. Sites already on a Worker can switch to direct access to the same
+bucket without copying anything.
 
 = Can search engines index the documents? =
 
@@ -122,6 +140,12 @@ folder that sets the lock. For a missing folder, you can also move the document
 to a folder that exists.
 
 == Changelog ==
+
+= 1.3.0 =
+
+* Each site can connect its own Cloudflare R2 bucket in Settings, with no Worker
+  to deploy. New installs start this way. Sites already using a Worker stay on
+  it.
 
 = 1.2.1 =
 

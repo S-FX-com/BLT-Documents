@@ -339,6 +339,16 @@ a.blt-doc-title:hover {
 	display: none;
 }
 
+/* Browsers without :has() show both sets of connection fields. */
+.blt-doc-storage:not(:has(input[value="r2"]:checked)) .blt-doc-storage-r2,
+.blt-doc-storage:not(:has(input[value="worker"]:checked)) .blt-doc-storage-worker {
+	display: none;
+}
+
+.blt-doc-steps {
+	margin: 0 0 0 1.5em;
+}
+
 .blt-documents-wrap .blt-doc-slug-warning {
 	margin: 6px 0 0;
 	color: var(--blt-warning-fg);

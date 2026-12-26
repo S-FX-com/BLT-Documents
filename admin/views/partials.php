@@ -71,7 +71,7 @@ if ( ! function_exists( 'blt_documents_not_configured_callout' ) ) {
 		?>
 		<div class="blt-callout">
 			<strong><?php esc_html_e( 'One step before you can add documents', 'blt-documents' ); ?></strong>
-			<span><?php esc_html_e( 'This site is not connected to its private document storage yet. It takes two values from whoever runs your Cloudflare account.', 'blt-documents' ); ?></span>
+			<span><?php esc_html_e( 'This site is not connected to its private document storage yet. Connect your Cloudflare R2 bucket in the settings.', 'blt-documents' ); ?></span>
 			<span><a href="<?php echo esc_url( BLT_Documents_Admin::url( array( 'page' => BLT_Documents_Admin::SETTINGS_SLUG ) ) ); ?>"><?php esc_html_e( 'Open settings', 'blt-documents' ); ?></a></span>
 		</div>
 		<?php

@@ -1,6 +1,6 @@
 <?php
 /**
- * At-rest encryption for the stored Worker secret.
+ * At-rest encryption for the stored storage secrets.
  *
  * @package Blt_Documents
  */

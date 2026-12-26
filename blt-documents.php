@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       BLT Documents
  * Plugin URI:        https://s-fx.com/plugins/blt-documents/
- * Description:       Secure, versioned document delivery for governance boards. Files live in a private Cloudflare R2 bucket behind an HMAC-gated Worker — never crawlable, never hotlinkable, with real version history and role-scoped access to prior versions.
+ * Description:       Secure, versioned document delivery for governance boards. Files live in your own private Cloudflare R2 bucket — never crawlable, never hotlinkable, with real version history and role-scoped access to prior versions.
  * Version:           1.2.1
  * Requires at least: 6.0
  * Requires PHP:      7.4

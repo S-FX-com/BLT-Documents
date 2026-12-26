@@ -12,8 +12,9 @@ admin uploads a new file and the document's share link serves the new version
 from then on. Old files are retained and stay reachable only where the access
 rules allow.
 
-Files have no public URL. R2 objects are reached only through the Worker, and
-the browser never sees an R2 key or a signed Worker URL. A share link names a
+Files have no public URL. Only WordPress reaches R2 objects (directly or through
+the Worker), and the browser never sees an R2 key, a bucket address or a signed
+URL. A share link names a
 document, not a file. It is stable by design, is only as open as the
 document's permission lock, and is served with `noindex, nofollow` headers and
 disallowed in robots.txt. On a multisite network with subdirectories only the
@@ -28,31 +29,49 @@ Browser  ->  WordPress share link  /{base}/{slug}/[v/{n}/]      (front controlle
                     |
                     |  BLT_Documents_Delivery: status, permission lock, version rules
                     v
-             BLT_Documents_Worker_Client  --HMAC-signed, short-TTL, per-site-->  Cloudflare Worker
-                                                                                    |
-                                                                                    v
-                                                                          private R2 bucket
-             <-- streamed back through WordPress (readfile of a temp file) <--------+
+             BLT_Documents_Storage  --- storage mode "r2" (default) --->  BLT_Documents_R2_Client
+                    |                                                        |  S3 API, SigV4
+                    |  storage mode "worker"                                 v
+                    v                                                the site's own R2 bucket
+             BLT_Documents_Worker_Client  --HMAC-signed-->  Cloudflare Worker  -->  R2 bucket
+
+             <-- every download is streamed back through WordPress (readfile of a temp file)
 ```
 
 - **Control plane** — this WordPress plugin. Owns the data model, roles, the
-  permission locks, the share links and the admin UI. Signs every request to
-  the Worker.
-- **Enforcement/delivery plane** — `worker/` (TypeScript Cloudflare Worker).
-  Independently verifies an HMAC signature, freshness and the site prefix
-  before touching R2. Objects are write-once.
-- **Storage plane** — a private Cloudflare R2 bucket with no public binding.
-  Every version is an immutable object keyed
+  permission locks, the share links, the admin UI and the storage settings.
+- **Storage plane** — a private Cloudflare R2 bucket with no public binding,
+  **owned by whoever runs the site**. The plugin ships with no account, bucket,
+  address or key filled in; never add such a default. Every version is an
+  immutable object keyed
   `{site-id}/{folder-slug}/{file-slug}/v{n}-{sha12}.{ext}` (see
-  `BLT_Documents_Worker_Client::object_key()`). Each version row stores its key,
-  and the key is never recomputed. Keys written before the hash fragment was
-  added (`v{n}.{ext}`) remain valid.
+  `BLT_Documents_Storage::object_key()`). Each version row stores its key, and
+  the key is never recomputed. Keys written before the hash fragment was added
+  (`v{n}.{ext}`) remain valid. Both storage modes use the same keys, so a site
+  can switch between them on one bucket.
+- **Direct mode (`r2`)** — the site holds an R2 API token (Account ID, bucket,
+  Access Key ID, Secret Access Key, optional jurisdiction). Requests are signed
+  with SigV4 (`BLT_Documents_S3_Signer`). Writes send `If-None-Match: *`, so a
+  stored version is never replaced; a retry of the same bytes succeeds by
+  comparing `x-amz-meta-sha256`. The token itself could overwrite or delete, so
+  this guarantee is the plugin's, not the storage's. The account ID and
+  jurisdiction build the endpoint host and are strictly validated. The
+  `blt_documents_r2_endpoint` filter exists for testing against an emulator.
+  Connection test: write `{site}/.health`, read it back.
+- **Worker mode (`worker`)** — `worker/` (TypeScript Cloudflare Worker)
+  independently verifies an HMAC signature, freshness and the site prefix before
+  touching R2, and cannot be made to overwrite or delete.
+- `BLT_Documents_Settings::storage_mode()`: the stored `storage` value, else
+  `worker` for a site that already has a Worker URL, else `r2`.
+- A working connection is never swapped for a broken one: `save()` keeps the
+  old mode while the new one has missing values, and the settings handler
+  switches back if the new one fails its connection test. Keep both.
 
 The browser only ever talks to WordPress. Downloads are **proxied and streamed
-through WordPress**, never redirected to the Worker, so a signed Worker URL
-cannot leak version numbers. The share link front controller is the main path.
-The REST route still exists for the admin history links and enforces the same
-rules, because both go through `BLT_Documents_Delivery`.
+through WordPress**, never redirected, so no signed URL or version number can
+leak. The share link front controller is the main path. The REST route still
+exists for the admin history links and enforces the same rules, because both go
+through `BLT_Documents_Delivery`.
 
 ## The plugin ↔ Worker signing contract
 
@@ -128,7 +147,7 @@ same requirement between `worker/src/auth.ts` and `worker/scripts/site-secret.mj
   slug history: changing a file's slug breaks its old link (no redirect) and
   releases the old slug, which another document can then take. Changing a title
   does not change a file's slug, and renaming a folder does not change its slug.
-- **Secrets** — the Worker secret is encrypted at rest
+- **Secrets** — the Worker secret and the R2 Secret Access Key are encrypted at rest
   (`BLT_Documents_Crypto`: libsodium → OpenSSL AES-GCM → tagged base64
   fallback; the key is derived from the WordPress auth salts and never stored).
   A blank submitted secret preserves the stored value.
@@ -213,11 +232,14 @@ includes/                              Control-plane classes
   class-blt-documents-folders.php      Folders repository (nested tree, paths, access)
   class-blt-documents-versions.php     Version rows
   class-blt-documents-uploader.php     Upload validation and version storage
-  class-blt-documents-worker-client.php  Signed Worker calls (streamed put/get, health)
+  class-blt-documents-storage.php      Picks R2 or Worker; keys, streaming, temp files
+  class-blt-documents-r2-client.php    Direct R2 calls (put/get/health)
+  class-blt-documents-s3-signer.php    AWS SigV4 (pure; botocore vector in tests)
+  class-blt-documents-worker-client.php  Signed Worker calls (put/get, health)
   class-blt-documents-signer.php       HMAC request signer
   class-blt-documents-schema.php       Tables, schema upgrade, slug backfill
   class-blt-documents-settings.php     Single settings option
-  class-blt-documents-crypto.php       At-rest encryption of the Worker secret
+  class-blt-documents-crypto.php       At-rest encryption of the storage secrets
   class-blt-documents-rest.php         Legacy download route and robots.txt rules
   class-blt-documents-render.php       Shortcodes and front-end assets
   class-blt-documents-render-views.php   Front-end markup

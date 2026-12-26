@@ -3,38 +3,33 @@
 Secure, versioned document delivery for governance boards.
 
 Documents are organized in folders. Each document has a share link that always
-serves its current version, and its earlier versions are kept. Files live in a
-**private Cloudflare R2 bucket** behind an **HMAC-signed Cloudflare Worker**.
+serves its current version, and its earlier versions are kept. Each site keeps
+its files in **its own private Cloudflare R2 bucket**.
 Permission locks decide who may open a document, at the folder or document
 level. No file has a public URL. Share links send `noindex` headers, which keeps
 document contents out of search indexes, and are disallowed in robots.txt (on a
 multisite network with subdirectories only the main site has one). A link
 published elsewhere can still be listed as a bare URL.
 
-- **Control plane:** this WordPress plugin (PHP).
-- **Enforcement/delivery plane:** [`worker/`](worker/), a TypeScript Cloudflare
-  Worker. Its deployment is described in [`worker/DEPLOY.md`](worker/DEPLOY.md).
-- **Storage plane:** a private Cloudflare R2 bucket.
+- **Control plane:** this WordPress plugin (PHP). It checks every request and
+  streams files through WordPress.
+- **Storage plane:** a private Cloudflare R2 bucket that the site owner creates.
+- **Optional:** [`worker/`](worker/), a TypeScript Cloudflare Worker that can
+  sit between the two. See [Connecting through a Worker](#connecting-through-a-worker).
 
 ## Quick start
 
-1. **Deploy the Worker.** Follow [`worker/DEPLOY.md`](worker/DEPLOY.md): create
-   the private R2 bucket and set the master `WORKER_SECRET`.
-2. **Mint a secret for each site.** Copy the site's **Site ID** from
-   **BLT Documents → Settings**, then in `worker/` run:
-
-   ```sh
-   npm run --silent site-secret -- <site-id>
-   ```
-
-   The master secret is read from a prompt or stdin, never from the command line.
-3. **Configure the site.** In **BLT Documents → Settings**, enter the Worker URL
-   (base URL, no path) and the derived secret, then click **Test Connection**.
-   **Max upload size (MB)** defaults to 50. Keep it below the request-body cap
-   of the Cloudflare zone serving the Worker: 100 MB on Free and Pro, 200 MB on
-   Business, higher on Enterprise. The setting accepts up to 500, but Cloudflare
-   refuses a larger body with HTTP 413 (see
-   [Upload size limit](worker/DEPLOY.md#upload-size-limit)).
+1. **Create a bucket.** In the Cloudflare dashboard open **R2** and create a
+   bucket for the site. Leave public access off: no custom domain, no r2.dev
+   address.
+2. **Create its API token.** In **R2**, under API tokens, choose **Manage** and
+   create an **Account API token** with **Object Read & Write**, applied to that
+   bucket only. (A User token stops working when that person leaves the account.)
+3. **Connect the site.** In **BLT Documents → Settings**, keep **Your own R2
+   bucket** and enter the **Account ID**, **Bucket name**, **Access Key ID** and
+   **Secret Access Key**. Save, then click **Test Connection**.
+   **Max upload size (MB)** defaults to 50 and accepts up to 500; PHP's own
+   upload limits apply too.
 4. **Add documents.** Create folders, upload documents, and set their permission
    locks.
 5. **Share.** Copy a document's share link, or place a shortcode on a page:
@@ -52,6 +47,46 @@ robots.txt of its own.
 
 Changing the base, or a document's link name, stops the previously shared links
 from working; there is no redirect. Choose both before sharing links.
+
+## What the bucket token can do
+
+The token saved on a site can read, replace and delete every object in the
+buckets it is scoped to. The plugin never deletes and never replaces a stored
+version, but someone who takes over the site or obtains its keys could. So:
+
+- give every site **its own bucket**, and scope its token to that bucket only;
+- if a token may have leaked, delete it in Cloudflare and create a new one.
+
+The secret is encrypted in the database with a key derived from the site's
+WordPress salts. After changing the salts, or moving the database to a site
+with other salts, enter it again.
+
+## Connecting through a Worker
+
+Choose **A BLT Documents Worker** in Settings when someone else holds the bucket
+and should not hand out R2 keys. A site's Worker secret can only read and add
+files under that site's own prefix; it cannot replace or delete anything.
+
+1. **Deploy the Worker.** Follow [`worker/DEPLOY.md`](worker/DEPLOY.md): create
+   the private R2 bucket and set the master `WORKER_SECRET`.
+2. **Mint a secret for each site.** Copy the site's **Site ID** from
+   **BLT Documents → Settings**, then in `worker/` run:
+
+   ```sh
+   npm run --silent site-secret -- <site-id>
+   ```
+
+   The master secret is read from a prompt or stdin, never from the command line.
+3. **Configure the site** with the Worker URL (base URL, no path) and the derived
+   secret, then click **Test Connection**. Uploads must stay below the
+   request-body cap of the Cloudflare zone serving the Worker: 100 MB on Free and
+   Pro, 200 MB on Business, higher on Enterprise (see
+   [Upload size limit](worker/DEPLOY.md#upload-size-limit)).
+
+A site already set up with a Worker stays on it. To move it to direct R2, create
+a token for **the same bucket** and switch in Settings; no file has to move.
+Moving to a different bucket means copying the objects there first, with their
+names unchanged.
 
 ## Upgrading from 1.1
 

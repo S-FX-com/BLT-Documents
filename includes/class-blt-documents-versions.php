@@ -229,6 +229,20 @@ class BLT_Documents_Versions {
 	}
 
 	/**
+	 * The storage key of the file uploaded last.
+	 *
+	 * @return string '' when nothing has been uploaded.
+	 */
+	public static function latest_key() {
+		global $wpdb;
+
+		$table = self::table();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (string) $wpdb->get_var( "SELECT r2_key FROM {$table} ORDER BY id DESC LIMIT 1" );
+	}
+
+	/**
 	 * Delete every version row for a file (opt-in uninstall purge only).
 	 *
 	 * @param int $file_id File id.
