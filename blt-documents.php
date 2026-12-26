@@ -93,8 +93,17 @@ if ( defined( 'BLT_DOCUMENTS_GITHUB_TOKEN' ) && is_string( BLT_DOCUMENTS_GITHUB_
 		1
 	);
 }
-// Only accept the CI-built zip asset; ignore checksums/source archives.
-$blt_documents_update_checker->getVcsApi()->enableReleaseAssets( '/^blt-documents(-[\d.]+)?\.zip$/i' );
+// Only accept the CI-built zip asset; ignore checksums/source archives. The
+// library would otherwise fall back to a source zipball, which holds the Worker
+// and the tests: for a release without the asset, and for tags and branches.
+$blt_documents_vcs = $blt_documents_update_checker->getVcsApi();
+$blt_documents_vcs->enableReleaseAssets( '/^blt-documents(-[\d.]+)?\.zip$/i', $blt_documents_vcs::REQUIRE_RELEASE_ASSETS );
+$blt_documents_update_checker->addFilter(
+	'vcs_update_detection_strategies',
+	function ( $strategies ) {
+		return array_intersect_key( $strategies, array( 'latest_release' => true ) );
+	}
+);
 
 // One automatic check per day, anchored to midnight site time; manual checks
 // (the Plugins-row link, Dashboard -> Updates, and the Settings screen's

@@ -37,7 +37,8 @@ and an admin can replace the file at any time. Earlier versions are kept.
   checks a signed, short-lived request before it reads or writes storage.
   Each site uses its own derived secret.
 * **Noindex.** Document responses send `noindex, nofollow` and the share-link
-  paths are disallowed in robots.txt.
+  paths are disallowed in robots.txt where the site has one (see the FAQ for
+  multisite).
 * **Migration.** A WP-CLI command creates folders from WP File Download
   categories. It imports files only when a `blt_documents_wpfd_files` filter
   supplies the list.
@@ -90,9 +91,10 @@ apply the permission locks on every request.
 
 Document contents are kept out of search indexes by `noindex, nofollow` headers
 and by robots.txt. A share link published elsewhere may still be listed as a bare
-URL, including the document's link name. The robots.txt rule covers only the
-/{base}/ form of the link, not plain permalinks (?blt_doc=). A public document's
-share link can be opened by anyone who has it, so do not treat a link as secret.
+URL, including the document's link name. On a multisite network with
+subdirectories only the main site has a robots.txt, so other sites rely on the
+headers alone. A public document's share link can be opened by anyone who has
+it, so do not treat a link as secret.
 
 = Are old versions ever deleted? =
 
@@ -120,6 +122,20 @@ folder that sets the lock. For a missing folder, you can also move the document
 to a folder that exists.
 
 == Changelog ==
+
+= 1.2.1 =
+
+* Multisite: the "Logged-in users" lock now admits only accounts of that site,
+  not every account on the network.
+* Share links: the edit screen no longer copies a wrong address for Greek and
+  some Cyrillic link names.
+* Share links: refuses a base that category addresses already use, and keeps a
+  page's feed, embed, numbered and private subpage addresses working.
+* Settings say why a share-link word was refused.
+* Updates are only offered when a release carries the plugin zip.
+* Upload screens show the real server limit on multisite.
+* Upgrading a Worker from 1.1 now ends by replacing the old shared secret. See
+  worker/DEPLOY.md.
 
 = 1.2.0 =
 * Static share links: /{base}/{slug}/ always serves the current version and
@@ -167,5 +183,5 @@ to a folder that exists.
 = 1.2.0 =
 Do not deploy the new Worker as committed: it refuses the master secret that 1.1
 sites use (HTTP 401). First deploy with REQUIRE_SITE_KEYS="false", give each site
-its own secret, then set "true". See "Upgrading from 1.1":
+its own secret, then set "true", then rotate the master. See "Upgrading from 1.1":
 https://github.com/S-FX-com/BLT-Documents#upgrading-from-11

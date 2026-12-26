@@ -151,7 +151,9 @@
 	 * @return {string}
 	 */
 	function slugify( text ) {
-		return text.normalize( 'NFD' ).replace( /[\u0300-\u036f]/g, '' ).toLowerCase()
+		// Accents go from Latin letters only, as on the server: the same marks
+		// are part of Greek and Cyrillic letters.
+		return text.normalize( 'NFD' ).replace( /([a-z])[\u0300-\u036f]+/gi, '$1' ).normalize( 'NFC' ).toLowerCase()
 			.replace( /[.\/\u2013\u2014]/g, '-' )
 			.replace( /[\u0000-\u007f]/g, function ( c ) {
 				return /[a-z0-9_\-\s]/.test( c ) ? c : '';
@@ -170,6 +172,13 @@
 		}
 
 		function update() {
+			// Untouched, the server's own link stands: this preview only guesses.
+			if ( slug.value === slug.getAttribute( 'data-saved' ) ) {
+				link.value = link.defaultValue;
+				byId( 'blt-slug-warning' ).firstElementChild.hidden = true;
+				return;
+			}
+
 			// Emptied, the server builds it from the title.
 			var value = slugify( slug.value ) || slugify( byId( 'blt-edit-title' ).value );
 			var changed = value !== slug.getAttribute( 'data-saved' );

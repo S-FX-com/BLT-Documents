@@ -16,7 +16,8 @@ Files have no public URL. R2 objects are reached only through the Worker, and
 the browser never sees an R2 key or a signed Worker URL. A share link names a
 document, not a file. It is stable by design, is only as open as the
 document's permission lock, and is served with `noindex, nofollow` headers and
-disallowed in robots.txt.
+disallowed in robots.txt. On a multisite network with subdirectories only the
+main site's `robots.txt` exists, so other sites rely on the headers alone.
 
 ## Architecture (three planes)
 
@@ -164,7 +165,8 @@ Capabilities (`BLT_Documents_Roles`):
 
 Access to documents is a separate model (`BLT_Documents_Access`).
 
-**Permission locks.** Each folder and each document has an access level:
+**Permission locks.** On multisite, "logged in" means a member of the site (or a
+manager, which includes super admins), not any account on the network. Each folder and each document has an access level:
 `inherit` (the default for documents and sub-folders), `public`, `logged_in`, or
 `roles` (with a list of role slugs). A document's effective level is its own
 level if it is not `inherit`, otherwise the nearest ancestor folder that sets

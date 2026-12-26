@@ -375,10 +375,16 @@ class BLT_Documents_Access {
 			);
 		}
 
+		$can_manage = user_can( $user, BLT_Documents_Roles::CAP_MANAGE );
+
+		// On a network one login covers every site. "Logged-in users" means the
+		// accounts of this site, not of the whole network.
+		$member = ! is_multisite() || $can_manage || is_user_member_of_blog( $user->ID, get_current_blog_id() );
+
 		return array(
-			'logged_in'   => true,
+			'logged_in'   => $member,
 			'roles'       => array_values( (array) $user->roles ),
-			'can_manage'  => user_can( $user, BLT_Documents_Roles::CAP_MANAGE ),
+			'can_manage'  => $can_manage,
 			'can_history' => user_can( $user, BLT_Documents_Roles::CAP_HISTORY ),
 		);
 	}

@@ -6,9 +6,10 @@ Documents are organized in folders. Each document has a share link that always
 serves its current version, and its earlier versions are kept. Files live in a
 **private Cloudflare R2 bucket** behind an **HMAC-signed Cloudflare Worker**.
 Permission locks decide who may open a document, at the folder or document
-level. No file has a public URL. Share links send `noindex` headers and are
-disallowed in robots.txt, which keeps document contents out of search indexes;
-a link published elsewhere can still be listed as a bare URL.
+level. No file has a public URL. Share links send `noindex` headers, which keeps
+document contents out of search indexes, and are disallowed in robots.txt (on a
+multisite network with subdirectories only the main site has one). A link
+published elsewhere can still be listed as a bare URL.
 
 - **Control plane:** this WordPress plugin (PHP).
 - **Enforcement/delivery plane:** [`worker/`](worker/), a TypeScript Cloudflare
@@ -46,7 +47,8 @@ a link published elsewhere can still be listed as a bare URL.
 Share links look like `/doc/bylaws/` (current version) and `/doc/bylaws/v/3/`
 (version 3, for viewers who may open it). The base `doc` can be changed in the
 settings. With plain permalinks the links are `/?blt_doc=bylaws` and
-`/?blt_doc=bylaws&blt_v=3`; the robots.txt rule does not cover that form.
+`/?blt_doc=bylaws&blt_v=3`; robots.txt disallows that form too, where the site has a
+robots.txt of its own.
 
 Changing the base, or a document's link name, stops the previously shared links
 from working; there is no redirect. Choose both before sharing links.
@@ -69,6 +71,11 @@ until it has its own secret. Upgrade in this order:
 5. When every site has its own secret, set `REQUIRE_SITE_KEYS = "true"` and run
    `npm run deploy` again. Any site still holding the master now gets 401. Click
    **Test Connection** on each site to confirm.
+
+6. Rotate `WORKER_SECRET` and give every site a secret derived from the new
+   one. Every 1.1 site stored the old master, which can derive any site's
+   secret until it is changed. See "Secret rotation" in
+   [`worker/DEPLOY.md`](worker/DEPLOY.md); it has no overlap period.
 
 A single-site deployment that keeps using the master leaves
 `REQUIRE_SITE_KEYS = "false"`.
@@ -112,7 +119,7 @@ otherwise it is public.
 |------|----------------------------------|
 | Inherit from folder | Whatever the nearest folder above sets, or public if none does |
 | Public | Anyone, including logged-out visitors |
-| Logged-in users | Any logged-in user |
+| Logged-in users | Any logged-in user of this site (on multisite: its members and super admins) |
 | Specific roles | Logged-in users who hold one of the chosen roles |
 
 These always apply on top of the lock:
